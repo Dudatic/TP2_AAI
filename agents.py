@@ -191,50 +191,82 @@ def vector_to_matrix(belief, grid_size, valid_positions):
     return belief_matrix
 
 
-def calculate_observation_probability(valid_positions,s, o, true_prob):
-    #TODO: Implement the sensor model P(O_t | X_t) for the ghost
-    #s = ghost state, o = observation
-    #true_prob is the probability of the sensor yielding an accurate reading
-    #should return a single probability value of the sensor reading given the ghost's position    
-    pass
+def calculate_observation_probability(valid_positions, s, o, true_prob):
+    """Return P(observation o | ghost state s), with both given as indices."""
+    num_states = len(valid_positions)
+    if num_states == 1:
+        return 1.0
+    if s == o:
+        return true_prob
+    return (1.0 - true_prob) / (num_states - 1)
 
 def bayesian_filter(observation, model):
-    #TODO: Implement the Bayesian filter to update the belief vector.
-    
-    #1. PREDICTION: Compute the belief using transition model
+    num_states = model['num_states']
+    predicted = model['belief']
 
-    #2. UPDATE: Incorporate evidence using observation model
-    
-    #3. NORMALIZATION: Ensure the belief map is a probability distribution
-    pass
+    # The first reading describes the initial state, before any ghost move.
+    if model['has_observation']:
+        predicted = [0.0] * num_states
+        for origin, probability in enumerate(model['belief']):
+            for destination, transition in enumerate(model['T'][origin]):
+                predicted[destination] += probability * transition
+
+    likelihoods = [row[observation] for row in model['E']]
+    posterior = [prior * likelihood for prior, likelihood in zip(predicted, likelihoods)]
+    total = sum(posterior)
+    if total == 0.0:
+        # A reading outside the predicted support can occur after a respawn.
+        # Restart from a uniform prior conditioned on this reading.
+        posterior = likelihoods
+        total = sum(posterior)
+
+    model['belief'] = [probability / total for probability in posterior]
+    model['has_observation'] = True
 
 def pacmanHMM(game_state):
-    if game_state['pacman']['model'] is None:
-        model = {}
-        model['num_observations'] = model['num_states'] = len(game_state['valid_positions'])
+    pacman = game_state['pacman']
+    valid_positions = game_state['valid_positions']
+    true_prob = pacman['ghost_true_prob']
 
-        #TODO: complete the code below to initialise the model. The belief vector is already provided with a uniform prior.
-        
-        #define the belief vector. To simplify, we will use a 1D vector of size num_states 
-        #(i.e., the flattened grid of cells with no obstacles)
-        model['belief'] = np.full(model['num_states'], 1.0/model['num_states']) #1D initial state distribution.
+    if pacman['model'] is None:
+        num_states = len(valid_positions)
+        position_indices = {position: index for index, position in enumerate(valid_positions)}
+        transitions = [[0.0] * num_states for _ in valid_positions]
+        for origin, position in enumerate(valid_positions):
+            directions = game_engine.get_valid_directions(
+                position, game_state['grid'], game_state['grid_size']
+            )
+            if not directions:
+                transitions[origin][origin] = 1.0
+                continue
+            probability = 1.0 / len(directions)
+            for direction in directions:
+                destination = game_engine.compute_new_pos(position, direction)
+                transitions[origin][position_indices[destination]] = probability
 
-        #1.Define the Transition Matrix (T) - models the probability of moving from one state to any other state
-        
-        #2.Define the observation Matrix (E) - models the likelihood of sensor readings given the ghost's position
-        
-            
-        game_state['pacman']['model'] = model    
+        emissions = [
+            [
+                calculate_observation_probability(valid_positions, state, reading, true_prob)
+                for reading in range(num_states)
+            ]
+            for state in range(num_states)
+        ]
+        pacman['model'] = {
+            'num_states': num_states,
+            'num_observations': num_states,
+            'belief': [1.0 / num_states] * num_states,
+            'T': transitions,
+            'E': emissions,
+            'has_observation': False,
+        }
 
-    #get the noisy ghost observation
-    observation = game_state['valid_positions'].index(pacman_perceptions.noisy_ghost_position_sensor(game_state, 0, game_state['pacman']['ghost_true_prob']))
-
-    #apply the bayesian filter to update the belief
-    bayesian_filter(observation, game_state['pacman']['model'])
+    ghost_reading = pacman_perceptions.noisy_ghost_position_sensor(game_state, 0, true_prob)
+    observation = valid_positions.index(ghost_reading)
+    bayesian_filter(observation, pacman['model'])
 
     #TODO: Use the updated belief in a reactive agent to move Pac-Man
     #replace this line by your own implementation    
-    random_walk(game_state['pacman'], game_state)
+    random_walk(pacman, game_state)
             
             
 
