@@ -118,6 +118,12 @@ O colega pode começar hoje pelo código do TP1 e pelos testes. A primeira parti
 **Colega:** submete no InforEstudante com margem face à hora do portal e guarda o comprovativo.  
 **Fecho:** ambos verificam que o código e o relatório aparecem na submissão.
 
+## Experiência futura — HMM de ordem superior
+
+- [ ] Depois de fechar os testes obrigatórios, experimentar a **3.ª ordem**. Usar as três posições mais recentes do Blinky para prever o próximo movimento. Se houver evidência de que mais histórico ajuda, experimentar uma ordem maior.
+- [ ] Escolher um padrão em que as duas posições da 2.ª ordem sejam insuficientes para distinguir trajetórias. Definir que informação a posição adicional dá ao modelo e testar se muda a previsão no sentido esperado.
+- [ ] Comparar com a 2.ª ordem usando as mesmas trajetórias e leituras do sensor. Medir a probabilidade atribuída à posição real no próximo passo e o tempo de cálculo. Aumentar a ordem só se o ganho justificar o custo.
+
 ## Referências do trabalho
 
 - Projeto 2, pp. 2–6. Configuração, avaliação e submissão.

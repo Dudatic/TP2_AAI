@@ -200,17 +200,22 @@ def calculate_observation_probability(valid_positions, s, o, true_prob):
         return true_prob
     return (1.0 - true_prob) / (num_states - 1)
 
+def predict_positions(belief, transitions):
+    """Project a distribution over cells one move ahead."""
+    prediction = [0.0] * len(belief)
+    for origin, probability in enumerate(belief):
+        if probability == 0.0:
+            continue
+        for destination, transition in enumerate(transitions[origin]):
+            prediction[destination] += probability * transition
+    return prediction
+
+
 def bayesian_filter(observation, model):
-    num_states = model['num_states']
+    # Before the first reading the ghost has not moved yet.
     predicted = model['belief']
-
-    # The first reading describes the initial state, before any ghost move.
     if model['has_observation']:
-        predicted = [0.0] * num_states
-        for origin, probability in enumerate(model['belief']):
-            for destination, transition in enumerate(model['T'][origin]):
-                predicted[destination] += probability * transition
-
+        predicted = predict_positions(predicted, model['T'])
     likelihoods = [row[observation] for row in model['E']]
     posterior = [prior * likelihood for prior, likelihood in zip(predicted, likelihoods)]
     total = sum(posterior)
@@ -221,9 +226,79 @@ def bayesian_filter(observation, model):
         total = sum(posterior)
 
     model['belief'] = [probability / total for probability in posterior]
+    model['prediction'] = predict_positions(model['belief'], model['T'])
     model['has_observation'] = True
 
-def pacmanHMM(game_state):
+
+def build_pair_transitions(transitions):
+    """Build the possible successors of each (previous, current) pair."""
+    neighbours = [
+        [destination for destination, probability in enumerate(row) if probability > 0.0]
+        for row in transitions
+    ]
+    pair_transitions = {}
+    for previous, destinations in enumerate(neighbours):
+        for current in destinations:
+            exits = neighbours[current]
+            if len(exits) > 1:
+                exits = [destination for destination in exits if destination != previous]
+            probability = 1.0 / len(exits)
+            pair_transitions[previous, current] = {
+                (current, destination): probability for destination in exits
+            }
+    return pair_transitions
+
+
+def predict_pairs(pair_belief, pair_transitions):
+    prediction = {}
+    for pair, probability in pair_belief.items():
+        for successor, transition in pair_transitions[pair].items():
+            prediction[successor] = prediction.get(successor, 0.0) + probability * transition
+    return prediction
+
+
+def current_position_distribution(pairs, num_states):
+    distribution = [0.0] * num_states
+    for (_, current), probability in pairs.items():
+        distribution[current] += probability
+    return distribution
+
+
+def bayesian_filter_second_order(observation, model):
+    likelihoods = [row[observation] for row in model['E']]
+    pair_prediction = model.get('pair_prediction', {})
+    posterior = {
+        pair: probability * likelihoods[pair[1]]
+        for pair, probability in pair_prediction.items()
+        if probability > 0.0 and likelihoods[pair[1]] > 0.0
+    }
+    total = sum(posterior.values())
+    if total > 0.0:
+        pair_belief = {pair: probability / total for pair, probability in posterior.items()}
+        belief = current_position_distribution(pair_belief, model['num_states'])
+        pair_prediction = predict_pairs(pair_belief, model['pair_transitions'])
+    else:
+        # Initially the heading is unknown. If an observation is impossible
+        # under the predicted pairs, restart from the reading and forget the heading.
+        prior = model['belief'] if not model['has_observation'] else [1.0] * model['num_states']
+        belief = [probability * likelihood for probability, likelihood in zip(prior, likelihoods)]
+        evidence = sum(belief)
+        belief = [probability / evidence for probability in belief]
+        pair_belief = None
+        pair_prediction = {
+            (origin, destination): belief[origin] * model['T'][origin][destination]
+            for origin, destination in model['pair_transitions']
+            if belief[origin] > 0.0
+        }
+
+    model['belief'] = belief
+    model['prediction'] = current_position_distribution(pair_prediction, model['num_states'])
+    model['pair_belief'] = pair_belief
+    model['pair_prediction'] = pair_prediction
+    model['has_observation'] = True
+
+
+def pacmanHMM(game_state, order=1):
     pacman = game_state['pacman']
     valid_positions = game_state['valid_positions']
     true_prob = pacman['ghost_true_prob']
@@ -259,10 +334,15 @@ def pacmanHMM(game_state):
             'E': emissions,
             'has_observation': False,
         }
+        if order == 2:
+            pacman['model']['pair_transitions'] = build_pair_transitions(transitions)
 
     ghost_reading = pacman_perceptions.noisy_ghost_position_sensor(game_state, 0, true_prob)
     observation = valid_positions.index(ghost_reading)
-    bayesian_filter(observation, pacman['model'])
+    if order == 2:
+        bayesian_filter_second_order(observation, pacman['model'])
+    else:
+        bayesian_filter(observation, pacman['model'])
 
     #TODO: Use the updated belief in a reactive agent to move Pac-Man
     #replace this line by your own implementation    

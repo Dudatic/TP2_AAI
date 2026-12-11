@@ -74,10 +74,44 @@ Se for fácil chamar a regra real do TP1 no cenário, regista também a direçã
 
 ## 3. Checklist de fecho do dia
 
-- [ ] `agents.py` atualizado e resultados dos dois testes do corredor.
-- [ ] Crença a mudar durante uma partida com o sensor a 50%.
-- [ ] Regra real do TP1 identificada e ponto de integração anotado.
-- [ ] Testes do colega para perigo à esquerda, perigo à direita e prioridade das pastilhas.
+- [x] `agents.py` atualizado e resultados dos dois testes do corredor.
+- [x] Crença a mudar durante uma partida com o sensor a 50%.
+- [x] Regra real do TP1 identificada e ponto de integração anotado.
+- [x] Testes de perigo à esquerda, perigo à direita, prioridade das pastilhas e parede.
 
 **Próximo passo:** acrescentar Markov de 2.ª ordem e gerar a previsão de um movimento para a regra de fuga.
+
+## Resultados de validação
+
+| Teste do HMM | Esperado | Obtido |
+|---|---|---|
+| Primeira leitura em A, prior uniforme, sensor a 50% | `(1/2, 1/4, 1/4)` | `(0.5, 0.25, 0.25)` |
+| Um movimento a partir do prior uniforme seguido de leitura em A | `(2/7, 4/7, 1/7)` | `(0.285714, 0.571429, 0.142857)` |
+
+As linhas de `T` e `E` do corredor somaram 1. No mapa oficial, com a semente 10 e o sensor a 50%, o mapa de calor seguiu a crença. A soma manteve-se em 1 nos passos observados.
+
+| Passo | Célula mais provável `(x, y)` | Probabilidade |
+|---|---|---|
+| 1 | `(25, 20)` | 50,00% |
+| 2 | `(12, 10)` | 29,44% |
+| 5 | `(17, 13)` | 97,66% |
+| 7 | `(15, 13)` | 99,63% |
+| 8 | `(16, 13)` | 50,16% |
+
+### Regra do TP1 e ponto de integração
+
+O agente selecionado no TP1 é o modelo 9, que chama `_model_6_choose_action`. A regra de perigo lateral inclui `(urgent_ghosts['left'], 'right')` e `(urgent_ghosts['right'], 'left')`. A direção tem de ser legal. Num cruzamento, uma saída segura com pastilhas tem precedência. Sem perigo, a escolha num cruzamento usa `_choose_relative_direction_by_score`. [Agente do TP1](https://github.com/Dudatic/TP1-AAI/blob/main/agents.py#L544-L710)
+
+O ponto de integração é a construção de `ghost_distances` em `_model_6_choose_action`, na chamada `pacman_perceptions.ghost_distance_relative(game_state, relative)`. A perceção original percorre as células em linha até à primeira parede ou ao limite do mapa e devolve a distância ao fantasma normal visível mais próximo, ou `None`. O modelo considera a distância urgente até três células. O teste simula esse sinal de urgência somando a crença nas três primeiras células visíveis e aplicando o limiar provisório de 0,5. A posição correspondente a `belief[i]` vem de `valid_positions[i]`, pela mesma ordem do HMM. [Perceção do TP1](https://github.com/Dudatic/TP1-AAI/blob/main/pacman_perceptions.py#L346-L375)
+
+Corre `python -B teste_fuga_crencas.py` para repetir os seis casos. As decisões e as condições de urgência lateral coincidiram com a regra original do TP1 nos cenários equivalentes com a posição real do fantasma conhecida.
+
+| Caso | Esperado | Obtido |
+|---|---|---|
+| Perigo à esquerda com massa 0,9 | Direita | Direita |
+| Perigo à direita com massa 0,9 | Esquerda | Esquerda |
+| Sem perigo, pastilha à esquerda | Esquerda | Esquerda |
+| Sem perigo, pastilha à direita | Direita | Direita |
+| Perigo à esquerda e pastilha em frente | Em frente | Em frente |
+| Massa 0,9 após uma parede à esquerda | Massa visível 0 e seguir em frente | Massa visível 0 e seguir em frente |
 

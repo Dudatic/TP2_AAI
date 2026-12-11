@@ -1,94 +1,110 @@
-"""Teste isolado da adaptação de uma regra de fuga do TP1 para crenças."""
+"""Teste isolado das perceções para as regras laterais do modelo 6 do TP1."""
 
-# A ordem relativa usada no TP1: frente, direita, esquerda, trás.
+import game_engine
+
+
 ORDEM_RELATIVA = ("front", "right", "left", "behind")
+# Nestes cenários, o Pac-Man está voltado para cima.
+DIRECAO_ABSOLUTA = {"front": "up", "right": "right", "left": "left", "behind": "down"}
+ORIGEM = (3, 3)
 LIMIAR = 0.5
+ALCANCE_URGENTE = 3
+MAPA = (
+    "%%%%%%%",
+    "%%% %%%",
+    "%%% %%%",
+    "%     %",
+    "%  %  %",
+    "%     %",
+    "%%%%%%%",
+)
 
 
-def probabilidade_na_zona(belief, cells):
-    """Soma a crença nas células visíveis da zona, parando antes de paredes."""
-    return sum(belief.get(cell, 0.0) for cell in cells)
-
-
-def zona_em_linha(origin, delta, walls=(), width=7, height=7, max_range=3):
-    """Replica a linha de visão do TP1: células 1..range, sem atravessar parede."""
-    x, y = origin
-    cells = []
-    for distance in range(1, max_range + 1):
-        cell = (x + delta[0] * distance, y + delta[1] * distance)
-        if not (0 <= cell[0] < width and 0 <= cell[1] < height) or cell in walls:
+def zona_em_linha(direcao, indices):
+    """Enumera as células do raio urgente, até à primeira parede."""
+    for distancia in range(1, ALCANCE_URGENTE + 1):
+        celula = game_engine.compute_new_pos(ORIGEM, direcao, distancia)
+        if celula not in indices:
             break
-        cells.append(cell)
-    return cells
+        yield celula
 
 
-def perigo(belief, cells):
-    return probabilidade_na_zona(belief, cells) >= LIMIAR
+def escolhe_direcao(perigo, pontos_de_pastilhas, legais):
+    """Exercita os ramos do modelo 6 usados nestes cenários."""
+    if any(perigo.values()):
+        # Num cruzamento, o modelo 6 tenta primeiro recolher comida em segurança.
+        rotas_seguras_com_pastilhas = [
+            direcao for direcao in legais
+            if not perigo[direcao] and pontos_de_pastilhas.get(direcao, 0) > 0
+        ]
+        if len(legais) >= 3 and rotas_seguras_com_pastilhas:
+            return max(rotas_seguras_com_pastilhas, key=pontos_de_pastilhas.get)
+        if perigo["left"] and "right" in legais:
+            return "right"
+        if perigo["right"] and "left" in legais:
+            return "left"
+    if len(legais) < 3:
+        return legais[0]
+    return max(legais, key=lambda direcao: pontos_de_pastilhas.get(direcao, 0))
 
 
-def escolhe_direcao(left_danger, right_danger, pellets, legal=("left", "right")):
-    """Regra escolhida: ghost_left urgente -> right; simetria -> left.
+def simula_cenario(massas, pontos_de_pastilhas, paredes=()):
+    grelha = [list(linha) for linha in MAPA]
+    for x, y in paredes:
+        grelha[y][x] = game_engine.WALL
+    valid_positions = [
+        (x, y) for y, linha in enumerate(grelha) for x, celula in enumerate(linha)
+        if celula != game_engine.WALL
+    ]
+    indices = {celula: indice for indice, celula in enumerate(valid_positions)}
+    belief = [0.0] * len(valid_positions)
+    for celula, massa in massas.items():
+        belief[indices[celula]] = massa
 
-    Sem perigo, segue pontuação das pastilhas, com a prioridade TP1
-    front, right, left, behind (aqui só existem saídas left e right).
-    """
-    if left_danger and "right" in legal:
-        return "right"
-    if right_danger and "left" in legal:
-        return "left"
-    return max(legal, key=lambda direction: (pellets.get(direction, 0),
-                 -ORDEM_RELATIVA.index(direction)))
+    direcoes_absolutas = game_engine.get_valid_directions(
+        ORIGEM, grelha, (len(grelha[0]), len(grelha))
+    )
+    legais = [
+        relativa for relativa in ORDEM_RELATIVA
+        if DIRECAO_ABSOLUTA[relativa] in direcoes_absolutas
+    ]
+    probabilidades = {
+        relativa: sum(
+            belief[indices[celula]]
+            for celula in zona_em_linha(DIRECAO_ABSOLUTA[relativa], indices)
+        )
+        for relativa in ORDEM_RELATIVA
+    }
+    perigo = {direcao: massa >= LIMIAR for direcao, massa in probabilidades.items()}
+    direcao = escolhe_direcao(perigo, pontos_de_pastilhas, legais)
+    return direcao, perigo["left"], perigo["right"], probabilidades
 
 
 def run_cases():
-    pacman = (3, 3)
-    left_cells = zona_em_linha(pacman, (-1, 0))
-    right_cells = zona_em_linha(pacman, (1, 0))
-    # As mesmas pastilhas nos dois casos de perigo.
-    pellets = {"left": 1, "right": 0}
-
-    left_belief = {(2, 3): 0.9, (6, 6): 0.1}
-    right_belief = {(4, 3): 0.9, (6, 6): 0.1}
-    cases = []
-
-    left_danger = perigo(left_belief, left_cells)
-    right_danger = perigo(left_belief, right_cells)
-    action = escolhe_direcao(left_danger, right_danger, pellets)
-    cases.append(("Perigo à esquerda", True, left_danger and action == "right",
-                  {"P(esquerda)": probabilidade_na_zona(left_belief, left_cells),
-                   "P(direita)": probabilidade_na_zona(left_belief, right_cells),
-                   "direção": action}))
-
-    left_danger = perigo(right_belief, left_cells)
-    right_danger = perigo(right_belief, right_cells)
-    action = escolhe_direcao(left_danger, right_danger, pellets)
-    cases.append(("Perigo à direita", True, not left_danger and right_danger and action == "left",
-                  {"P(esquerda)": probabilidade_na_zona(right_belief, left_cells),
-                   "P(direita)": probabilidade_na_zona(right_belief, right_cells),
-                   "direção": action}))
-
-    safe_belief = {(6, 6): 1.0}
-    action = escolhe_direcao(perigo(safe_belief, left_cells),
-                             perigo(safe_belief, right_cells),
-                             {"left": 0, "right": 1})
-    cases.append(("Prioridade das pastilhas", "right", action,
-                  {"P(esquerda)": probabilidade_na_zona(safe_belief, left_cells),
-                   "P(direita)": probabilidade_na_zona(safe_belief, right_cells),
-                   "direção": action}))
-
-    wall = (2, 3)
-    behind_wall = zona_em_linha(pacman, (-1, 0), walls=(wall,))
-    wall_belief = {(1, 3): 0.9, (6, 6): 0.1}
-    observed = probabilidade_na_zona(wall_belief, behind_wall)
-    cases.append(("Parede", 0.0, observed,
-                  {"células visíveis à esquerda": left_cells,
-                   "células após aplicar parede": behind_wall,
-                   "massa atrás da parede": observed}))
-    return cases
+    seguro = {(2, 5): 1.0}
+    esquerda = {(2, 3): 0.4, (1, 3): 0.5, (2, 5): 0.1}
+    direita = {(4, 3): 0.4, (5, 3): 0.5, (2, 5): 0.1}
+    casos = [
+        ("Perigo à esquerda", esquerda, {}, (), ("right", True, False)),
+        ("Perigo à direita", direita, {}, (), ("left", False, True)),
+        ("Pastilha à esquerda sem perigo", seguro, {"left": 1}, (), ("left", False, False)),
+        ("Pastilha à direita sem perigo", seguro, {"right": 1}, (), ("right", False, False)),
+        ("Pastilha em frente com perigo à esquerda", esquerda, {"front": 1}, (), ("front", True, False)),
+        ("Parede", {(1, 3): 0.9, (2, 5): 0.1}, {}, ((2, 3),), ("front", False, False)),
+    ]
+    for nome, massas, pontos, paredes, esperado in casos:
+        direcao, perigo_esquerda, perigo_direita, probabilidades = simula_cenario(
+            massas, pontos, paredes
+        )
+        yield nome, esperado, (direcao, perigo_esquerda, perigo_direita), probabilidades
 
 
 if __name__ == "__main__":
-    for name, expected, obtained, details in run_cases():
-        status = "OK" if expected == obtained else "FALHOU"
-        print(f"{name}: esperado={expected!r}; obtido={obtained!r}; {status}")
-        print(f"  {details}")
+    falhou = False
+    for nome, esperado, obtido, probabilidades in run_cases():
+        passou = esperado == obtido
+        falhou |= not passou
+        estado = "OK" if passou else "FALHOU"
+        print(f"{nome}: esperado={esperado}; obtido={obtido}; {estado}")
+        print(f"  Probabilidades por direção: {probabilidades}")
+    raise SystemExit(int(falhou))
