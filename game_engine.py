@@ -209,6 +209,7 @@ def ghost_eaten(ghost, game_state):
     game_state['score'] += 10
     
 def pacman_eaten(game_state):
+    game_state['lost'] = True
     game_state['running'] = False
 
 def update_world(game_state):
@@ -265,7 +266,7 @@ def check_collisions(pacman, ghosts, game_state):
                     
 
 # Main function
-def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "originalClassic.txt", ghost_true_prob = 0.7):
+def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "originalClassic.txt", ghost_true_prob = 0.7, return_result = False, max_steps = None, record_escape_changes = False):
     map_data, grid_size = load_map_from_file(map_file)
     grid = [list(row) for row in map_data]
     cell_size = WINDOW_WIDTH // (grid_size[0])
@@ -293,7 +294,9 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
     
     pacman['previous_direction'] = pacman['direction'] = 'right'  # Initial movement direction
     game_state = {'pacman':pacman, 'ghosts':ghosts, 'grid':grid, 'grid_size':grid_size, 'cell_size':cell_size, 'score':0, 'scared_ghosts':0,
-                  'running':True, 'scared_ghosts_timestamp':0, 'won':False, 'scared_ghosts_steps':0}
+                  'running':True, 'scared_ghosts_timestamp':0, 'won':False, 'lost':False,
+                  'interrupted':False, 'step':0, 'scared_ghosts_steps':0,
+                  'record_escape_changes':record_escape_changes, 'escape_change_log':[]}
     game_state['images'] = load_images(cell_size)
     
     game_state['valid_positions'] = []
@@ -304,12 +307,17 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
     
 
     while game_state['running']:
+        if max_steps is not None and game_state['step'] >= max_steps:
+            game_state['interrupted'] = True
+            game_state['running'] = False
+            break
         if not PACMAN_CONTINUOUS_MOTION:
             pacman['direction'] = None
                     
         if pacman_policy != agents.keyboard_controller:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
+                    game_state['interrupted'] = True
                     game_state['running'] = False
                     
         
@@ -335,14 +343,27 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
                 agents.visualise_belief(agents.vector_to_matrix(pacman['model']['belief'], grid_size, game_state['valid_positions']), screen, cell_size)
             draw_grid(screen, game_state)
             agents.draw_belief_scale(screen)
-        pygame.display.flip()
-        clock.tick(FPS)
+            pygame.display.flip()
+            clock.tick(FPS)
+        game_state['step'] += 1
 
     if game_state['won']:
-        print("You won! Score:", game_state['score'])        
-    else:
+        status = 'victory'
+        print("You won! Score:", game_state['score'])
+    elif game_state['lost']:
+        status = 'defeat'
         print("Game Over! Score:", game_state['score'])
+    else:
+        status = 'interrupted'
+        print("Game interrupted. Score:", game_state['score'])
     pygame.quit()
+    if return_result:
+        return {
+            'status': status,
+            'score': game_state['score'],
+            'steps': game_state['step'],
+            'escape_changes': game_state['escape_change_log'],
+        }
     return game_state['score']
     
 def set_pacman_direction(game_state,dir, observations, fname):

@@ -1,110 +1,122 @@
-"""Teste isolado das perceções para as regras laterais do modelo 6 do TP1."""
+"""Testes da mesma escolha de fuga chamada no fim de agents.pacmanHMM."""
 
 import game_engine
+import agents
 
 
-ORDEM_RELATIVA = ("front", "right", "left", "behind")
-# Nestes cenários, o Pac-Man está voltado para cima.
-DIRECAO_ABSOLUTA = {"front": "up", "right": "right", "left": "left", "behind": "down"}
-ORIGEM = (3, 3)
-LIMIAR = 0.5
-ALCANCE_URGENTE = 3
-MAPA = (
-    "%%%%%%%",
-    "%%% %%%",
-    "%%% %%%",
-    "%     %",
-    "%  %  %",
-    "%     %",
-    "%%%%%%%",
-)
+PACMAN_POS = (3, 3)
 
 
-def zona_em_linha(direcao, indices):
-    """Enumera as células do raio urgente, até à primeira parede."""
-    for distancia in range(1, ALCANCE_URGENTE + 1):
-        celula = game_engine.compute_new_pos(ORIGEM, direcao, distancia)
-        if celula not in indices:
-            break
-        yield celula
-
-
-def escolhe_direcao(perigo, pontos_de_pastilhas, legais):
-    """Exercita os ramos do modelo 6 usados nestes cenários."""
-    if any(perigo.values()):
-        # Num cruzamento, o modelo 6 tenta primeiro recolher comida em segurança.
-        rotas_seguras_com_pastilhas = [
-            direcao for direcao in legais
-            if not perigo[direcao] and pontos_de_pastilhas.get(direcao, 0) > 0
-        ]
-        if len(legais) >= 3 and rotas_seguras_com_pastilhas:
-            return max(rotas_seguras_com_pastilhas, key=pontos_de_pastilhas.get)
-        if perigo["left"] and "right" in legais:
-            return "right"
-        if perigo["right"] and "left" in legais:
-            return "left"
-    if len(legais) < 3:
-        return legais[0]
-    return max(legais, key=lambda direcao: pontos_de_pastilhas.get(direcao, 0))
-
-
-def simula_cenario(massas, pontos_de_pastilhas, paredes=()):
-    grelha = [list(linha) for linha in MAPA]
-    for x, y in paredes:
-        grelha[y][x] = game_engine.WALL
+def make_state(open_cells, pellets=()):
+    """Build a small deterministic board and index its non-wall cells."""
+    grid = [[game_engine.WALL for _ in range(7)] for _ in range(7)]
+    for cell in open_cells:
+        x, y = cell
+        grid[y][x] = game_engine.EMPTY
+    for cell, tile in pellets:
+        x, y = cell
+        grid[y][x] = tile
     valid_positions = [
-        (x, y) for y, linha in enumerate(grelha) for x, celula in enumerate(linha)
-        if celula != game_engine.WALL
+        (x, y) for y, row in enumerate(grid) for x, tile in enumerate(row)
+        if tile != game_engine.WALL
     ]
-    indices = {celula: indice for indice, celula in enumerate(valid_positions)}
-    belief = [0.0] * len(valid_positions)
-    for celula, massa in massas.items():
-        belief[indices[celula]] = massa
-
-    direcoes_absolutas = game_engine.get_valid_directions(
-        ORIGEM, grelha, (len(grelha[0]), len(grelha))
-    )
-    legais = [
-        relativa for relativa in ORDEM_RELATIVA
-        if DIRECAO_ABSOLUTA[relativa] in direcoes_absolutas
-    ]
-    probabilidades = {
-        relativa: sum(
-            belief[indices[celula]]
-            for celula in zona_em_linha(DIRECAO_ABSOLUTA[relativa], indices)
-        )
-        for relativa in ORDEM_RELATIVA
+    return {
+        'grid': grid,
+        'grid_size': (7, 7),
+        'valid_positions': valid_positions,
+        'pacman': {
+            'x': PACMAN_POS[0], 'y': PACMAN_POS[1], 'direction': 'up',
+            'exit_risks': {},
+        },
     }
-    perigo = {direcao: massa >= LIMIAR for direcao, massa in probabilidades.items()}
-    direcao = escolhe_direcao(perigo, pontos_de_pastilhas, legais)
-    return direcao, perigo["left"], perigo["right"], probabilidades
+
+
+def corridor_state(pellets=()):
+    # Only left/right are legal; x=1 and x=5 hold residual probability.
+    cells = [(x, 3) for x in range(1, 6)]
+    return make_state(cells, pellets)
+
+
+def distribution(state, masses):
+    vector = [0.0] * len(state['valid_positions'])
+    indices = {cell: i for i, cell in enumerate(state['valid_positions'])}
+    for cell, probability in masses.items():
+        vector[indices[cell]] = probability
+    return vector
+
+
+def run_case(name, state, belief_masses, prediction_masses, expected_risks,
+             expected_direction):
+    belief = distribution(state, belief_masses)
+    prediction = distribution(state, prediction_masses)
+    direction = agents.choose_escape_direction(state, belief, prediction)
+    actual_risks = state['pacman']['exit_risks']
+    assert actual_risks == expected_risks, (
+        f"{name}: riscos esperados {expected_risks}, obtidos {actual_risks}"
+    )
+    assert direction == expected_direction, (
+        f"{name}: direção esperada {expected_direction}, obtida {direction}"
+    )
+    print(f"{name}: riscos={actual_risks}; direção={direction} — OK")
 
 
 def run_cases():
-    seguro = {(2, 5): 1.0}
-    esquerda = {(2, 3): 0.4, (1, 3): 0.5, (2, 5): 0.1}
-    direita = {(4, 3): 0.4, (5, 3): 0.5, (2, 5): 0.1}
-    casos = [
-        ("Perigo à esquerda", esquerda, {}, (), ("right", True, False)),
-        ("Perigo à direita", direita, {}, (), ("left", False, True)),
-        ("Pastilha à esquerda sem perigo", seguro, {"left": 1}, (), ("left", False, False)),
-        ("Pastilha à direita sem perigo", seguro, {"right": 1}, (), ("right", False, False)),
-        ("Pastilha em frente com perigo à esquerda", esquerda, {"front": 1}, (), ("front", True, False)),
-        ("Parede", {(1, 3): 0.9, (2, 5): 0.1}, {}, ((2, 3),), ("front", False, False)),
-    ]
-    for nome, massas, pontos, paredes, esperado in casos:
-        direcao, perigo_esquerda, perigo_direita, probabilidades = simula_cenario(
-            massas, pontos, paredes
-        )
-        yield nome, esperado, (direcao, perigo_esquerda, perigo_direita), probabilidades
+    corridor = corridor_state()
+
+    # 1. Atual belief põe risco alto à esquerda; direita fica abaixo de 0,5.
+    run_case(
+        "Risco alto à esquerda", corridor,
+        {(2, 3): 0.8, (1, 3): 0.2}, {(1, 3): 1.0},
+        {'left': 0.8, 'right': 0.0}, 'right',
+    )
+    # 2. Desloca a mesma massa, mantendo o mesmo mapa de pastilhas.
+    run_case(
+        "Risco alto à direita", corridor,
+        {(4, 3): 0.8, (5, 3): 0.2}, {(5, 3): 1.0},
+        {'left': 0.0, 'right': 0.8}, 'left',
+    )
+    # 3. Só prediction torna a saída esquerda perigosa.
+    run_case(
+        "Perigo só na previsão", corridor,
+        {(1, 3): 1.0}, {(2, 3): 0.8, (1, 3): 0.2},
+        {'left': 0.8, 'right': 0.0}, 'right',
+    )
+    # 4. Só belief torna a saída esquerda perigosa.
+    run_case(
+        "Perigo só na crença atual", corridor,
+        {(2, 3): 0.8, (1, 3): 0.2}, {(1, 3): 1.0},
+        {'left': 0.8, 'right': 0.0}, 'right',
+    )
+
+    # 5. Com ambas as saídas seguras, a direção muda com as pastilhas.
+    left_food = corridor_state([((2, 3), game_engine.DOT)])
+    right_food = corridor_state([((4, 3), game_engine.DOT)])
+    for name, state, expected in (
+        ("Pastilha à esquerda", left_food, 'left'),
+        ("Pastilha à direita", right_food, 'right'),
+    ):
+        run_case(name, state, {(1, 3): 1.0}, {(5, 3): 1.0},
+                 {'left': 0.0, 'right': 0.0}, expected)
+
+    # 6a. Uma parede bloqueia a esquerda; a função só pode devolver direita.
+    one_exit = make_state([(3, 3), (4, 3), (5, 3)])
+    run_case("Parede bloqueia esquerda", one_exit,
+             {(4, 3): 0.8, (5, 3): 0.2}, {(5, 3): 1.0},
+             {'right': 0.8}, 'right')
+
+    # 6b. Beco com uma única saída, mesmo quando essa saída tem risco alto.
+    dead_end = make_state([(2, 3), (3, 3)])
+    run_case("Beco com uma saída", dead_end,
+             {(2, 3): 0.8, (3, 3): 0.2}, {(3, 3): 1.0},
+             {'left': 0.8}, 'left')
+
+    # 7. As duas saídas são perigosas; escolhe a de risco mínimo.
+    run_case(
+        "Ambas perigosas", corridor,
+        {(2, 3): 0.7, (1, 3): 0.3}, {(4, 3): 0.5, (5, 3): 0.5},
+        {'left': 0.7, 'right': 0.5}, 'right',
+    )
 
 
-if __name__ == "__main__":
-    falhou = False
-    for nome, esperado, obtido, probabilidades in run_cases():
-        passou = esperado == obtido
-        falhou |= not passou
-        estado = "OK" if passou else "FALHOU"
-        print(f"{nome}: esperado={esperado}; obtido={obtido}; {estado}")
-        print(f"  Probabilidades por direção: {probabilidades}")
-    raise SystemExit(int(falhou))
+if __name__ == '__main__':
+    run_cases()

@@ -46,6 +46,67 @@ def random_walk(agent, game_state):
         directions.remove(game_engine.opposite_direction(agent['direction']))
 
     agent['direction'] = random.choice(directions)
+
+
+def choose_escape_direction(game_state, belief, prediction):
+    """Choose a low-risk legal exit, then use TP1 pellet and direction ties."""
+    pacman = game_state['pacman']
+    destinations = pacman_perceptions.legal_exit_destinations(game_state)
+    if not destinations:
+        pacman['exit_choice'] = None
+        return None
+
+    risks = pacman_perceptions.risk_by_legal_exit(game_state, belief, prediction)
+    if len(destinations) == 1:
+        chosen = next(iter(destinations))
+        pacman['exit_choice'] = chosen
+        return chosen
+
+    safe = [direction for direction in destinations
+            if risks[direction] < pacman_perceptions.EXIT_DANGER_THRESHOLD]
+    candidates = safe or [
+        direction for direction in destinations
+        if risks[direction] == min(risks.values())
+    ]
+
+    compass = ('up', 'right', 'down', 'left')
+    heading = pacman.get('direction')
+    if heading not in compass:
+        heading = 'right'
+    heading_index = compass.index(heading)
+    relative_order = ('front', 'right', 'left', 'behind')
+    relative_offsets = {'front': 0, 'right': 1, 'behind': 2, 'left': 3}
+    direction_priority = [
+        compass[(heading_index + relative_offsets[relative]) % 4]
+        for relative in relative_order
+    ]
+
+    def pellet_choice(options):
+        scores = {
+            direction: pacman_perceptions.score_pellets_in_direction(game_state, direction)
+            for direction in options
+        }
+        best_points = max(score[0] for score in scores.values())
+        tied = [direction for direction in options if scores[direction][0] == best_points]
+        power_routes = [direction for direction in tied if scores[direction][1] > 0]
+        if power_routes:
+            tied = power_routes
+        return next(direction for direction in direction_priority if direction in tied)
+
+    pellet_only = pellet_choice(list(destinations))
+    chosen = pellet_choice(candidates)
+    pacman['exit_choice'] = chosen
+    pacman['pellet_only_choice'] = pellet_only
+    if chosen != pellet_only and game_state.get('record_escape_changes'):
+        entry = {
+            'step': game_state.get('step', 0),
+            'legal_exits': list(destinations),
+            'risks': risks.copy(),
+            'pellet_only_choice': pellet_only,
+            'chosen_direction': chosen,
+        }
+        game_state.setdefault('escape_change_log', []).append(entry)
+    return chosen
     
 
 def stationary_agent(ghost, game_state):
@@ -344,9 +405,16 @@ def pacmanHMM(game_state, order=1):
     else:
         bayesian_filter(observation, pacman['model'])
 
-    #TODO: Use the updated belief in a reactive agent to move Pac-Man
-    #replace this line by your own implementation    
-    random_walk(pacman, game_state)
+    # Use the posterior and its one-step prediction to assess legal exits.
+    direction = choose_escape_direction(
+        game_state,
+        pacman['model']['belief'],
+        pacman['model']['prediction'],
+    )
+    if direction is not None:
+        # choose_escape_direction returns an absolute, legal engine direction.
+        pacman['previous_direction'] = pacman['direction']
+        pacman['direction'] = direction
             
             
 
