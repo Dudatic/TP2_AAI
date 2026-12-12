@@ -4,19 +4,22 @@
 
 ## 0. Juntos — fixar a referência
 
-- [ ] Anotar o commit de referência e começar com o mapa oficial de um fantasma, sensor a 50% e sementes 10 e 11. Usar até 1 000 passos quando estiverem a diagnosticar o ciclo.
-- [ ] Repetir os comandos abaixo e guardar a saída. A demonstração atual corre a **1.ª ordem**. Para repetir o ciclo da 2.ª ordem, executar o motor com `pacmanHMM` configurado com `order=2`, semente 10 e limite de 1 000 passos.
+- [x] Anotar o commit de referência e começar com o mapa oficial de um fantasma, sensor a 50% e sementes 10 e 11. Usar até 1 000 passos quando estiverem a diagnosticar o ciclo. Commit de referência: `8bbca42f2d01a33a3d076c27a1a7d8512bf33d33`.
+- [x] Repetir os comandos abaixo e guardar a saída. A demonstração aceita `--order`; para o ciclo da 2.ª ordem usar semente 10 e limite de 1 000 passos.
 
 ```powershell
 python -B -m unittest -v teste_hmm
 python -B teste_fuga_crencas.py
 python -B demonstrar_fuga.py --seeds 10 11 --max-steps 1000
+python -B demonstrar_fuga.py --seeds 10 --max-steps 1000 --order 2
 ```
 
 | Referência já observada | O que procurar |
 |---|---|
 | 1.ª ordem, semente 11, 50% | No passo registado como 516, a decisão mudou de `up` para `down`. O risco de `up` era 0,6333. |
 | 2.ª ordem, semente 10, 50% | A partida foi interrompida aos 1 000 passos com 218 pontos. Nos últimos 150 passos, repetiu um percurso de 30 passos sem aumentar a pontuação. |
+
+**Saída repetida em 12/12:** 1.ª ordem, semente 10: derrota, 512 passos, 218 pontos; semente 11: derrota, 518 passos, 218 pontos. Na semente 11, passo 516, saídas `up/down`, riscos `up=0,6332782588567364`, `down=8,461548612493203e-20`; escolha só por pastilhas `up`, escolha do agente `down`. 2.ª ordem, semente 10: interrupção no limite de 1 000 passos, 218 pontos; no passo 511, saídas `left/right`, riscos `left=0,9999875137326957`, `right=2,105158722397174e-31`; escolha só por pastilhas `left`, escolha do agente `right`.
 
 ## 1. Duarte — comparar os filtros
 
@@ -25,6 +28,24 @@ python -B demonstrar_fuga.py --seeds 10 11 --max-steps 1000
 1. Recolher uma trajetória no mapa oficial com o Pac-Man em `random_walk`, usando a política habitual do Blinky. Guardar a ordem de `valid_positions`, a semente, a precisão do sensor e, em cada passo, o índice da **mesma leitura** que o sensor produziu e a posição real do fantasma no instante em que foi feita.
 2. Gerar cada leitura uma única vez. Repetir a sequência nos dois filtros, começando com o mesmo prior e sem voltar a chamar ao sensor. A posição real entra exclusivamente no cálculo das métricas. A mudança de ordem do filtro não pode alterar as ações, a trajetória ou as leituras desta comparação.
 3. Marcar um trecho de corredor e um de cruzamento. Identificar os passos em que o fantasma reaparece. Conservar esses passos no registo para explicar o efeito do reaparecimento nas previsões.
+
+**Trajetória recolhida para reutilização:** `trajectory_seed10.json`, gerada por `python -B gravar_trajetoria.py --seed 10 --sensor-accuracy 0.5 --max-steps 1000 --output trajectory_seed10.json`. Usa o mapa oficial de um fantasma, `random_walk` para o Pac-Man e `blinky_agent` para o fantasma. A partida terminou em derrota ao passo 433, com 196 pontos. O ficheiro guarda as 284 posições válidas na ordem do vetor, a semente e precisão, e para cada um dos 433 passos o índice da leitura única e a posição real do Blinky no instante dessa leitura. Foi verificado que existe uma observação por passo e que todos os índices pertencem à ordem gravada.
+
+**Trechos classificados:** `python -B analisar_trajetoria.py --trajectory trajectory_seed10.json --output trajectory_analysis_seed10.json`. Corredor: passos 109–120, de `(22,17)` a `(24,22)`, com grau de saída 2 nas células. Cruzamento: passos 28–34, de `(13,13)` a `(15,11)`, com grau de saída 3. Reaparecimento: no passo 124, Blinky salta de `(22,23)` para `(12,13)`, a uma célula da posição inicial `(13,13)`; distância Manhattan 20 confirma teleporte/respawn com um movimento feito a partir da posição inicial antes da leitura. A leitura desse passo foi o índice 192, que corresponde a `(21,18)`, portanto o sensor estava incorreto nesse passo. Os trechos e o evento estão em `trajectory_analysis_seed10.json`.
+
+**Replay fixo concluído:** `python -B reproduzir_filtros.py --trajectory trajectory_seed10.json --output filter_replay_seed10.json`. O script consome os mesmos 433 índices nos dois filtros, parte de prior uniforme comum e não chama o sensor nem produz ações ou uma nova trajetória. As posições reais são consultadas só para as métricas. Erro máximo de normalização: `1,10e-14` (1.ª ordem) e `2,22e-14` (2.ª ordem). Probabilidade média na posição real atual: `0,4847` e `0,6740`, respetivamente (433 passos). Probabilidade média predita para a posição real seguinte: `0,2277` e `0,5890` (432 passos).
+
+| Semente | Ordem | Média de `belief[posição_real_t]` | Passos | Média de `prediction[posição_real_t+1]` | Passos | Erro máximo de normalização |
+|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 1 | 0,484727 | 433 | 0,227699 | 432 | 1,10e-14 |
+| 10 | 2 | 0,6739998 | 433 | 0,589035 | 432 | 2,22e-14 |
+
+**Exemplos pedidos (distribuições completas/top estados em `filter_replay_seed10.json`):**
+
+1. **A direção anterior muda a previsão, passo 30.** Leitura índice `125` = `(14,12)`; posição real atual `(14,12)`, próxima `(13,12)`. A crença de pares atribui massa `0,49824` a cada história `(13,12)→(14,12)` e `(14,13)→(14,12)`. Condicionada à primeira direção anterior, a previsão distribui `0,5` por `(14,11)` e `0,5` por `(14,13)`. Condicionada à segunda, distribui `0,5` por `(14,11)` e `0,5` por `(13,12)`. A distância L1 entre previsões condicionais é `1`; a 2.ª ordem agregada prevê a posição real seguinte com `0,24912` (a 1.ª ordem atribui `0,33184`). Isto mostra concretamente o efeito da direção anterior.
+2. **Caso em que a 2.ª ordem não melhora, passo 212.** Leitura índice `133` = `(12,13)`; posição real atual `(12,13)`, próxima `(13,13)`; a leitura seguinte foi o índice `117` = `(16,11)`. A previsão da 1.ª ordem atribui `0,497886` à posição real seguinte; a da 2.ª ordem atribui `3,72e-12`. A 1.ª ordem coloca `(11,13)` e `(13,13)` no topo (`0,50140` e `0,49789`); a 2.ª ordem concentra a massa sobretudo em `(18,1)`, `(6,23)` e `(1,24)`. Neste passo, a 2.ª ordem é claramente pior.
+
+**Efeito do reaparecimento na previsão, passo 123→124:** antes da leitura do passo 124, o Blinky salta de `(22,23)` para `(12,13)` (distância Manhattan 20, célula junto ao início). Depois da leitura do passo 123, ambos os filtros atribuíam probabilidade praticamente nula à célula reaparecida: `3,26e-88` na 1.ª ordem e `1,86e-116` na 2.ª. O modelo de transição só permite movimentos entre células adjacentes, portanto não prevê o respawn. No passo 124, o sensor leu índice `192` = `(21,18)`, incorretamente; após essa leitura, a crença na posição real continuou praticamente nula. O evento, a leitura e as distribuições previstas estão também em `filter_replay_seed10.json` e `trajectory_analysis_seed10.json`.
 
 ### 1.2. Medir a qualidade da estimativa
 
@@ -41,6 +62,8 @@ python -B demonstrar_fuga.py --seeds 10 11 --max-steps 1000
 1. Repetir a 2.ª ordem com semente 10 e sensor a 50%. Registar por passo a célula do Pac-Man, a direção anterior, as saídas legais, o risco de cada saída, a pontuação de pastilhas por saída, a ação e o score.
 2. Encontrar onde o percurso de 30 passos volta à mesma situação sem progresso. Inspecionar pelo menos uma decisão de cruzamento dentro desse percurso. Distinguir se a alternativa foi excluída pelo risco, perdeu pela pontuação de pastilhas ou perdeu no desempate.
 3. Mostrar o excerto da trajetória e a decisão encontrada ao Duarte antes de mudar a estratégia.
+
+**Diagnóstico atual, sem alterar a estratégia:** repetir com `python -B diagnosticar_ciclo.py --seed 10 --sensor-accuracy 0.5 --max-steps 1000 --output cycle_order2_seed10.json`. O registo encontra o ciclo da 2.ª ordem a partir do passo 569: período de 30 passos repetido duas vezes sem o score sair de 218. No cruzamento do passo 581, posição `(9,5)`, saídas legais `left/right/down`, riscos `left≈0`, `right=0,499999999922`, `down≈0`, e pontuação de pastilhas `(0,0)` em todas. Todas as saídas são seguras pelo limiar; com rumo `left`, o desempate `front, right, left, behind` escolhe `left`. Portanto, neste exemplo o ciclo vem do desempate determinístico sem pastilhas, não de uma saída ser rejeitada pelo risco ou perder pontuação. O trace completo, com score e riscos em cada passo, está em `cycle_order2_seed10.json`; este excerto fica preparado para revisão antes de qualquer alteração da estratégia.
 
 ### 2.2. Comparar uma mudança de cada vez
 

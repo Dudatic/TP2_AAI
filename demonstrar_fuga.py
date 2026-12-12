@@ -16,13 +16,14 @@ import game_engine
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--seeds', nargs=2, type=int, default=(10, 11))
+    parser.add_argument('--seeds', nargs='+', type=int, default=(10, 11))
     parser.add_argument('--max-steps', type=int, default=20000)
+    parser.add_argument('--order', type=int, choices=(1, 2), default=1)
     args = parser.parse_args()
 
     game_engine.VISUALISE = False
     map_file = 'maps/originalClassic-single-ghost.txt'
-    policy = partial(agents.pacmanHMM, order=1)
+    policy = partial(agents.pacmanHMM, order=args.order)
     for seed in args.seeds:
         random.seed(seed)
         result = game_engine.main(
@@ -38,6 +39,7 @@ def main():
         changes = result.pop('escape_changes')
         print(json.dumps({
             'seed': seed,
+            'order': args.order,
             'sensor_accuracy': 0.5,
             **result,
             'first_escape_changed_from_pellet_choice': changes[0] if changes else None,
