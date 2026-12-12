@@ -2,6 +2,8 @@
 
 import game_engine
 import agents
+import pygame
+from unittest.mock import patch
 
 
 PACMAN_POS = (3, 3)
@@ -89,14 +91,15 @@ def run_cases():
     )
 
     # 5. Com ambas as saídas seguras, a direção muda com as pastilhas.
-    left_food = corridor_state([((2, 3), game_engine.DOT)])
-    right_food = corridor_state([((4, 3), game_engine.DOT)])
+    junction = [(x, 3) for x in range(1, 6)] + [(3, 2)]
+    left_food = make_state(junction, [((2, 3), game_engine.DOT)])
+    right_food = make_state(junction, [((4, 3), game_engine.DOT)])
     for name, state, expected in (
         ("Pastilha à esquerda", left_food, 'left'),
         ("Pastilha à direita", right_food, 'right'),
     ):
         run_case(name, state, {(1, 3): 1.0}, {(5, 3): 1.0},
-                 {'left': 0.0, 'right': 0.0}, expected)
+                 {'left': 0.0, 'right': 0.0, 'up': 0.0}, expected)
 
     # 6a. Uma parede bloqueia a esquerda; a função só pode devolver direita.
     one_exit = make_state([(3, 3), (4, 3), (5, 3)])
@@ -117,6 +120,21 @@ def run_cases():
         {'left': 0.7, 'right': 0.5}, 'right',
     )
 
+def test_window_close():
+    quit_event = pygame.event.Event(pygame.QUIT)
+    grid = ['%%%%%', '%PG.%', '%%%%%']
+    with patch.object(game_engine, 'load_map_from_file', return_value=(grid, (5, 3))), \
+            patch.object(pygame.event, 'get', return_value=[quit_event]), \
+            patch.object(agents, 'choose_escape_direction') as choose:
+        result = game_engine.main(
+            agents.pacmanHMM, [agents.stationary_agent], [agents.stationary_agent],
+            return_result=True,
+        )
+    choose.assert_not_called()
+    assert result['status'] == 'interrupted' and result['steps'] == 0, result
+    print("Fechar janela antes de colisão — OK")
+
 
 if __name__ == '__main__':
     run_cases()
+    test_window_close()

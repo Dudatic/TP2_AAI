@@ -58,15 +58,15 @@ Em `pacmanHMM`, os dois vetores ficam prontos imediatamente antes de `random_wal
 
 ### 2.1. Implementar a perceção e adaptar a decisão
 
-- [ ] Em `pacman_perceptions.py`, calcular a célula de destino de cada saída legal com `get_valid_directions` e `compute_new_pos` do motor.
-- [ ] Para cada destino, consultar o índice correspondente em `valid_positions` e obter as probabilidades em `belief` e `prediction`. Usar o maior dos dois valores como risco da saída e considerar a saída perigosa a partir de 0,5. Deixar os riscos acessíveis para diagnosticar decisões.
-- [ ] Adaptar a escolha do TP1 para preferir saídas seguras. Entre as seguras, respeitar a pontuação das pastilhas e o desempate do TP1. Se todas forem perigosas, escolher a de menor risco e aplicar o desempate em caso de igualdade. Num beco, devolver a única saída legal.
-- [ ] Ligar a decisão ao fim de `pacmanHMM`, depois de o filtro preencher os dois vetores. Confirmar que a direção escolhida é convertida para a direção absoluta que o motor executa.
-- [ ] Confirmar que o cálculo de risco usa os vetores do HMM. A posição verdadeira do fantasma serve apenas para avaliar o comportamento.
+- [x] Em `pacman_perceptions.py`, calcular a célula de destino de cada saída legal com `get_valid_directions` e `compute_new_pos` do motor.
+- [x] Para cada destino, consultar o índice correspondente em `valid_positions` e obter as probabilidades em `belief` e `prediction`. Usar o maior dos dois valores como risco da saída e considerar a saída perigosa a partir de 0,5. Deixar os riscos acessíveis para diagnosticar decisões.
+- [x] Adaptar a escolha do TP1 para preferir saídas seguras. Entre as seguras, respeitar a pontuação das pastilhas e o desempate do TP1. Se todas forem perigosas, escolher a de menor risco e aplicar o desempate em caso de igualdade. Num beco, devolver a única saída legal.
+- [x] Ligar a decisão ao fim de `pacmanHMM`, depois de o filtro preencher os dois vetores. A função devolve a direção absoluta que o motor executa.
+- [x] Confirmar que o cálculo de risco usa os vetores do HMM.
 
 ### 2.2. Testar a mesma função que corre no jogo
 
-**Estado atual:** os seis cenários isolados do dia 10 continuam a passar. A função de fuga do jogo e os testes que usam `belief` e `prediction` em separado continuam pendentes.
+**Estado final:** os nove cenários chamam a função de fuga que corre no jogo. Passaram os casos de perigo só na crença atual, perigo só na previsão e escolha de pastilhas num cruzamento de três saídas.
 
 Atualizar `teste_fuga_crencas.py` para chamar a função usada por `pacmanHMM`. Cada caso deve verificar o risco por saída e a direção devolvida. Qualquer falha deve fazer o script terminar com um código de saída diferente de zero.
 
@@ -82,18 +82,18 @@ Atualizar `teste_fuga_crencas.py` para chamar a função usada por `pacmanHMM`. 
 
 ### 2.3. Demonstrar a fuga no jogo
 
-- [ ] Correr o mapa oficial com um fantasma e sensor a 50%. Guardar pelo menos um passo em que a fuga mudou a escolha em relação à que seria feita só pelas pastilhas. Anotar a semente, o passo, as saídas legais, os riscos e a direção escolhida.
-- [ ] Correr duas partidas seguidas para verificar que o jogo reinicia. Registar semente, precisão do sensor, pontuação e resultado. O registo tem de distinguir vitória, derrota e partida interrompida. Usar um cenário controlado se for preciso verificar o registo de uma vitória.
-- [ ] Entregar código, comandos para repetir os testes e resultados obtidos. As duas partidas validam a integração. O lote de avaliação corre depois de fixarem a versão do agente.
+- [x] Correr o mapa oficial com um fantasma e sensor a 50%. Na semente 11, passo registado como 516, as saídas legais eram `up` e `down`. O risco de `up` era 0,6333 e o de `down` era praticamente zero. A decisão de fuga mudou de `up` para `down`.
+- [x] Correr duas partidas seguidas. As sementes 10 e 11 deram derrota e 218 pontos em ambas. Os cenários controlados confirmaram vitória e interrupção. O teste de fecho da janela confirmou que o resultado é `interrupted` sem executar outro passo.
+- [x] Registar os comandos para repetir a validação. Usar `python -B teste_fuga_crencas.py` para os testes e `python -B demonstrar_fuga.py --seeds 10 11 --max-steps 2000` para as partidas e os cenários controlados.
 
 **Entrega do colega:** a perceção e a decisão são chamadas durante o jogo, os testes passam pela mesma função e há um passo registado em que a crença alterou a direção.
 
 ## 3. Checklist de fecho
 
 - [x] A 1.ª ordem publica `belief` e `prediction`. O mapa de calor mostra `belief`.
-- [ ] O agente usa os dois vetores durante uma partida. Há um exemplo em que o risco estimado alterou a escolha.
-- [ ] Os testes da fuga passam, incluindo perigo só na previsão e perigo só na crença atual.
+- [x] O agente usa os dois vetores durante uma partida. Há um exemplo em que o risco estimado alterou a escolha.
+- [x] Os testes da fuga passam, incluindo perigo só na previsão e perigo só na crença atual.
 - [x] A 2.ª ordem passa os testes do corredor, do beco e da normalização.
 - [ ] Cada um consegue correr os testes do outro a partir dos comandos entregues.
 
-**Próxima prioridade:** ligar a fuga à 1.ª ordem e demonstrá-la numa partida. A previsão de 1.ª ordem e o filtro de 2.ª ordem já estão implementados e validados.
+**Próxima prioridade:** comparar as duas ordens com as mesmas leituras e diagnosticar o percurso repetido, conforme o [plano do dia 12](Plano_Dia_12.md).

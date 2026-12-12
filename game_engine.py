@@ -319,10 +319,14 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
                 if event.type == pygame.QUIT:
                     game_state['interrupted'] = True
                     game_state['running'] = False
-                    
+                    break
+        if not game_state['running']:
+            break
         
         check_collisions(pacman, ghosts, game_state)
         pacman_policy(game_state)        
+        if not game_state['running']:
+            break
         move_agent(pacman, game_state['grid'])
 
         check_collisions(pacman, ghosts, game_state)
