@@ -266,7 +266,7 @@ def check_collisions(pacman, ghosts, game_state):
                     
 
 # Main function
-def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "originalClassic.txt", ghost_true_prob = 0.7, return_result = False, max_steps = None, record_escape_changes = False):
+def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "originalClassic.txt", ghost_true_prob = 0.7, return_result = False, max_steps = None, record_escape_changes = False, record_trace = False):
     map_data, grid_size = load_map_from_file(map_file)
     grid = [list(row) for row in map_data]
     cell_size = WINDOW_WIDTH // (grid_size[0])
@@ -296,7 +296,8 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
     game_state = {'pacman':pacman, 'ghosts':ghosts, 'grid':grid, 'grid_size':grid_size, 'cell_size':cell_size, 'score':0, 'scared_ghosts':0,
                   'running':True, 'scared_ghosts_timestamp':0, 'won':False, 'lost':False,
                   'interrupted':False, 'step':0, 'scared_ghosts_steps':0,
-                  'record_escape_changes':record_escape_changes, 'escape_change_log':[]}
+                  'record_escape_changes':record_escape_changes, 'escape_change_log':[],
+                  'record_trace':record_trace, 'trace':[]}
     game_state['images'] = load_images(cell_size)
     
     game_state['valid_positions'] = []
@@ -324,9 +325,29 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
             break
         
         check_collisions(pacman, ghosts, game_state)
-        pacman_policy(game_state)        
+        pacman_position_before = (pacman['x'], pacman['y'])
+        heading_before = pacman['direction']
+        pacman_policy(game_state)
         if not game_state['running']:
             break
+        if record_trace:
+            legal_exits = get_valid_directions(
+                pacman_position_before, game_state['grid'], game_state['grid_size']
+            )
+            game_state['trace'].append({
+                'step': game_state['step'],
+                'pacman_position': list(pacman_position_before),
+                'heading_before': heading_before,
+                'legal_exits': legal_exits,
+                'risks': pacman.get('exit_risks', {}).copy(),
+                'pellet_scores': {
+                    direction: agents.pacman_perceptions.score_pellets_in_direction(
+                        game_state, direction
+                    ) for direction in legal_exits
+                },
+                'action': pacman['direction'],
+                'score_before': game_state['score'],
+            })
         move_agent(pacman, game_state['grid'])
 
         check_collisions(pacman, ghosts, game_state)
@@ -350,6 +371,9 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
             pygame.display.flip()
             clock.tick(FPS)
         game_state['step'] += 1
+        if record_trace:
+            game_state['trace'][-1]['pacman_position_after'] = [pacman['x'], pacman['y']]
+            game_state['trace'][-1]['score_after'] = game_state['score']
 
     if game_state['won']:
         status = 'victory'
@@ -367,6 +391,7 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
             'score': game_state['score'],
             'steps': game_state['step'],
             'escape_changes': game_state['escape_change_log'],
+            'trace': game_state['trace'],
         }
     return game_state['score']
     
