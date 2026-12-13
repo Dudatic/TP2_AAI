@@ -1,14 +1,21 @@
 # TP2 — Domingo, 13 de dezembro de 2026
 
-**Objetivo do dia:** reunir os dados, os mapas de calor e o texto técnico para o relatório. A avaliação usa a estratégia `visits` com as duas ordens do HMM, para manter a mesma regra de decisão enquanto se varia o filtro.
+**Objetivo do dia.** Fechar a análise dos dois HMM e preparar a comparação dos nove agentes do TP1 com as perceções do TP2. A avaliação já concluída com a estratégia `visits` serve de referência para o efeito da ordem do filtro.
 
 ## 1. Divisão de trabalho e critérios de fecho
 
 | Pessoa | Tarefa | Evidência a conferir |
 |---|---|---|
-| Duarte | Comparar a crença com sensores a 10%, 50% e 90% e preparar a explicação dos dois HMM. | Figura com três mapas à mesma escala. Para cada painel, indicar passo, sementes, leitura e probabilidade atribuída à célula real. Explicar o corredor e o reaparecimento do Blinky. |
-| Colega | Correr o lote oficial e escrever a metodologia e a regra de fuga. | Dez partidas por combinação de ordem e precisão, com as mesmas sementes. Entregar os dados brutos, uma tabela com pontuação média e resultados, e uma decisão em que o HMM mudou a saída escolhida. |
-| Ambos | Conferir as conclusões e preparar o material para o PDF. | Relacionar a comparação dos filtros em trajetória fixa com os resultados em partida. Indicar que a versão avaliada usa `visits` e identificar a ajuda de IA no relatório. |
+| Duarte | **Concluído.** Validar os dois HMM, comparar as crenças a 10%, 50% e 90% de precisão e preparar a secção do relatório. | Replay dos mesmos 433 passos, figura com escala comum e [secção do modelo](relatorio/Modelo_HMM.md). |
+| Neves | **Por fazer.** Integrar os modelos 1 a 9 do TP1, adaptar as perceções de fantasma ao TP2 e avaliar todos com 10%, 30%, 50%, 70% e 90% de erro. | Nove modelos selecionáveis, testes da adaptação, dados brutos e um Markdown com os resultados de todos os modelos. |
+| Ambos | Rever o desempenho e integrar os resultados no PDF. | Identificar qual foi a política em cada experiência e separar a comparação das ordens do HMM da comparação dos agentes do TP1. |
+
+### Trabalho já feito na parte do Duarte
+
+- [x] Reproduzir a trajetória e a comparação dos dois filtros sobre a mesma sequência de leituras. Em 432 previsões, a probabilidade média na posição real seguinte foi de 22,77% com a 1.ª ordem e 58,90% com a 2.ª.
+- [x] Preparar os mapas de calor com a 2.ª ordem para 10%, 50% e 90% de **precisão** e explicar o caso de uma leitura errada no mesmo passo.
+- [x] Preparar a secção técnica para o relatório, com estados, transições, atualização bayesiana, previsão, teste do corredor e limitação no reaparecimento do Blinky.
+- [x] Confirmar a referência em jogo com `visits`. Foram 100 partidas, com 14 vitórias na 1.ª ordem e 29 na 2.ª. Estes números correspondem à política `visits`.
 
 ## 2. Metodologia e reprodução
 
@@ -58,6 +65,8 @@ Este exemplo mostra como a filtragem pode contrariar uma leitura isolada quando 
 
 ## 5. Texto técnico para adaptar ao relatório
 
+**Secção do Duarte pronta para integrar:** [Modelo_HMM.md](relatorio/Modelo_HMM.md), com a formulação dos filtros, a legenda da figura e a análise dos casos do corredor, da leitura errada e do reaparecimento.
+
 ### Estado, transição e sensor
 
 O estado oculto é a posição do Blinky no conjunto das 284 células válidas do mapa oficial. A 1.ª ordem usa uma distribuição por célula e distribui a probabilidade do próximo movimento uniformemente entre as saídas legais. A 2.ª ordem mantém uma distribuição sobre pares de células anterior e atual. A transição `(a, b) → (b, c)` exclui voltar imediatamente a `a` quando existe outra saída. Num beco permite o regresso. O primeiro movimento usa as saídas conhecidas para formar os primeiros pares, porque a direção anterior é desconhecida.
@@ -76,11 +85,47 @@ No corredor A–B–C, a 1.ª ordem prevê A e C com 50% cada quando toda a cren
 
 O modelo de transição da 2.ª ordem aproxima a direção anterior do Blinky pelas duas últimas células. O Blinky também reage à posição do Pac-Man, uma dependência ausente do modelo. O reaparecimento viola a hipótese de movimentos entre células adjacentes. No passo 124 da trajetória, o Blinky saltou 20 células de distância Manhattan durante um reaparecimento. A previsão anterior dos dois filtros atribuía massa praticamente nula à célula de chegada. A regra de fuga aproxima ainda o risco pelo maior de duas probabilidades marginais. As duas fases de movimento podem estar relacionadas, pelo que o valor serve como regra de decisão.
 
-## 6. Fecho
+## 6. Neves — integrar e avaliar todos os agentes do TP1
+
+### 6.1. Recuperar os modelos e adaptar as perceções
+
+1. Partir de [agents_tp1.py](agents_tp1.py), cópia verificada do [ficheiro original do TP1](https://github.com/Dudatic/TP1-AAI/blob/main/agents.py). O ficheiro inclui as nove políticas, a tabela `PACMAN_MODELS` e outros agentes do projeto anterior. Usar as políticas do Pac-Man e os auxiliares de que precisam, mantendo o motor e o Blinky do TP2.
+2. Tornar os **modelos 1 a 9 selecionáveis** no jogo e no comando de avaliação. Verificar que o seletor chama o modelo indicado. Manter as regras de decisão, a memória de cada modelo e as prioridades de pastilhas conforme o TP1.
+3. Atualizar o HMM uma vez por jogada e passar as perceções adaptadas ao agente selecionado. Usar `belief` e `prediction` pela ordem de `valid_positions`. A posição real do Blinky fica reservada ao sensor e à validação.
+4. Confirmar o contrato das perceções antigas. As deteções direcionais precisam de devolver um booleano e respeitar o alcance e as paredes. A perceção de distância precisa de devolver uma distância em células ou `None`. Converter frente, direita, esquerda e atrás a partir do rumo do Pac-Man. Definir e documentar uma regra única para converter a massa probabilística de cada zona para estes dois formatos, com o mesmo limiar para todos os modelos durante o lote. Preservar o tratamento do fantasma assustado nos modelos que dele dependem.
+5. Testar com crenças artificiais antes do lote. Verificar risco atual e previsto à esquerda e à direita, massa depois de uma parede, fantasma próximo versus distante, único movimento legal e uma jogada em que a memória do modelo 9 altera a escolha. Fazer uma partida curta por modelo e confirmar o número do agente no registo. O módulo original é uma referência até esta integração estar feita.
+
+### 6.2. Correr a grelha completa
+
+O parâmetro do TP2 recebe a **precisão**, isto é, a probabilidade de a leitura estar certa. Para pedir um erro `e`, passar `1 − e` ao sensor.
+
+| Erro pedido | Precisão a passar ao programa |
+|---:|---:|
+| 10% | `0.90` |
+| 30% | `0.70` |
+| 50% | `0.50` |
+| 70% | `0.30` |
+| 90% | `0.10` |
+
+1. Começar com o HMM de **2.ª ordem** fixo para todos os modelos. Usar o mapa oficial de um fantasma, Blinky, as sementes 10 a 19 e o mesmo limite de 1 000 passos. Assim, a comparação mede diferenças entre as políticas com o mesmo filtro. Se avaliarem a 1.ª ordem também, guardar um lote separado.
+2. Adaptar o comando de avaliação em `testes/demonstrar_fuga.py` para aceitar o número do modelo. Correr **dez partidas por modelo e por taxa de erro**. O lote de 2.ª ordem dá **450 partidas**, distribuídas por **45 combinações**. Verificar que cada combinação tem as dez sementes.
+3. Guardar um registo por partida em `testes/`, com o modelo, a ordem, a versão do código, a semente, o erro, a precisão, a pontuação, os passos e o resultado. Manter as interrupções identificadas em separado.
+
+### 6.3. Reunir os resultados num Markdown
+
+Criar `testes/Resultados_Modelos_TP1.md`. Incluir os comandos usados e uma tabela que cubra as 45 combinações, com **pontuação média, vitórias, derrotas e interrupções**. Calcular a taxa de vitórias sobre as dez partidas iniciadas e indicar esse denominador. Ligar os dados brutos no fim da metodologia.
+
+Na análise, indicar qual dos nove agentes se saiu melhor em cada taxa de erro e comentar os casos de **70% e 90% de erro**. Comparar pontuação e vitórias em conjunto e explicar pelo menos uma decisão observada em jogo. Identificar a regra que converteu a crença e a previsão nas perceções usadas pelo TP1.
+
+A grelha desta comparação usa os erros acima. Para os resultados que forem apresentados como avaliação formal no relatório, confirmem a cobertura das precisões pedidas no enunciado, incluindo 25% e 75%. A referência `visits` já tem essa grelha, mas os seus resultados pertencem a outra política.
+
+## 7. Fecho
 
 - [x] Figura comparável a 10%, 50% e 90% com sementes, passo e leitura documentados.
 - [x] Texto técnico, regra de fuga e metodologia preparados para o relatório.
 - [x] Confirmar 50 partidas por ordem, sem repetir ou omitir nenhuma semente por precisão.
 - [x] Conferir tabela e análise face aos dois ficheiros de resultados.
+- [ ] Adaptar e testar as perceções dos nove modelos do TP1.
+- [ ] Confirmar as 450 partidas e guardar o Markdown de resultados dos modelos do TP1.
 
 Na revisão do relatório, explicitar a assistência de IA na implementação, validação e preparação do texto, conforme o enunciado. A montagem e revisão do PDF final ficam para o dia 14.
