@@ -7,7 +7,7 @@
 | Pessoa | Tarefa | Evidência a conferir |
 |---|---|---|
 | Duarte | **Concluído.** Validar os dois HMM, comparar as crenças a 10%, 50% e 90% de precisão e preparar a secção do relatório. | Replay dos mesmos 433 passos, figura com escala comum e [secção do modelo](relatorio/Modelo_HMM.md). |
-| Neves | **Por fazer.** Integrar os modelos 1 a 9 do TP1, adaptar as perceções de fantasma ao TP2 e avaliar todos com 10%, 30%, 50%, 70% e 90% de erro. | Nove modelos selecionáveis, testes da adaptação, dados brutos e um Markdown com os resultados de todos os modelos. |
+| Neves | **Por fazer.** Integrar os modelos 1 a 9 do TP1, adaptar as perceções de fantasma ao TP2 e avaliar os nove na grelha interna. Dar prioridade à grelha do enunciado para os modelos que forem ao relatório, reutilizando partidas coincidentes. | Nove modelos selecionáveis, testes da adaptação, dados brutos e um Markdown com os resultados de todos os modelos. |
 | Ambos | Rever o desempenho e integrar os resultados no PDF. | Identificar qual foi a política em cada experiência e separar a comparação das ordens do HMM da comparação dos agentes do TP1. |
 
 ### Trabalho já feito na parte do Duarte
@@ -95,7 +95,7 @@ O modelo de transição da 2.ª ordem aproxima a direção anterior do Blinky pe
 4. Confirmar o contrato das perceções antigas. As deteções direcionais precisam de devolver um booleano e respeitar o alcance e as paredes. A perceção de distância precisa de devolver uma distância em células ou `None`. Converter frente, direita, esquerda e atrás a partir do rumo do Pac-Man. Definir e documentar uma regra única para converter a massa probabilística de cada zona para estes dois formatos, com o mesmo limiar para todos os modelos durante o lote. Preservar o tratamento do fantasma assustado nos modelos que dele dependem.
 5. Testar com crenças artificiais antes do lote. Verificar risco atual e previsto à esquerda e à direita, massa depois de uma parede, fantasma próximo versus distante, único movimento legal e uma jogada em que a memória do modelo 9 altera a escolha. Fazer uma partida curta por modelo e confirmar o número do agente no registo. O módulo original é uma referência até esta integração estar feita.
 
-### 6.2. Correr a grelha completa
+### 6.2. Correr as duas grelhas sem repetir partidas
 
 O parâmetro do TP2 recebe a **precisão**, isto é, a probabilidade de a leitura estar certa. Para pedir um erro `e`, passar `1 − e` ao sensor.
 
@@ -108,7 +108,9 @@ O parâmetro do TP2 recebe a **precisão**, isto é, a probabilidade de a leitur
 | 90% | `0.10` |
 
 1. Começar com o HMM de **2.ª ordem** fixo para todos os modelos. Usar o mapa oficial de um fantasma, Blinky, as sementes 10 a 19 e o mesmo limite de 1 000 passos. Assim, a comparação mede diferenças entre as políticas com o mesmo filtro. Se avaliarem a 1.ª ordem também, guardar um lote separado.
-2. Adaptar o comando de avaliação em `testes/demonstrar_fuga.py` para aceitar o número do modelo. Correr **dez partidas por modelo e por taxa de erro**. O lote de 2.ª ordem dá **450 partidas**, distribuídas por **45 combinações**. Verificar que cada combinação tem as dez sementes.
+2. Adaptar o comando de avaliação em `testes/demonstrar_fuga.py` para aceitar o número do modelo. Para os modelos que vão ao relatório, priorizar a grelha do enunciado: **10%, 25%, 50%, 75% e 90% de acerto** (`0.10`, `0.25`, `0.50`, `0.75`, `0.90`). Manter a grelha interna da tabela acima para os nove modelos: **10%, 30%, 50%, 70% e 90% de acerto**, depois de converter o erro. Fazer pelo menos dez partidas por combinação na grelha formal e dez por combinação na interna, com as sementes 10 a 19 no lote comum.
+   - As grelhas coincidem em **10%, 50% e 90% de acerto**. Reutilizar os mesmos registos quando modelo, versão, mapa, fantasma, ordem do HMM, regra de perceção, sementes e limite de passos forem iguais. Se já houver partidas válidas nessas condições, correr apenas as combinações ou sementes em falta.
+   - A grelha interna continua a cobrir **45 combinações e 450 partidas**. Cada modelo que também entre no relatório acrescenta só **20 partidas** (25% e 75% de acerto). Se os nove precisarem das duas grelhas, correr uma vez **10%, 25%, 30%, 50%, 70%, 75% e 90% de acerto** para cada modelo: **630 partidas únicas**, não 900. Não é necessário correr a grelha formal para os nove se nem todos forem avaliados no relatório.
 3. Guardar um registo por partida em `testes/`, com o modelo, a ordem, a versão do código, a semente, o erro, a precisão, a pontuação, os passos e o resultado. Manter as interrupções identificadas em separado.
 
 ### 6.3. Reunir os resultados num Markdown
@@ -117,7 +119,7 @@ Criar `testes/Resultados_Modelos_TP1.md`. Incluir os comandos usados e uma tabel
 
 Na análise, indicar qual dos nove agentes se saiu melhor em cada taxa de erro e comentar os casos de **70% e 90% de erro**. Comparar pontuação e vitórias em conjunto e explicar pelo menos uma decisão observada em jogo. Identificar a regra que converteu a crença e a previsão nas perceções usadas pelo TP1.
 
-A grelha desta comparação usa os erros acima. Para os resultados que forem apresentados como avaliação formal no relatório, confirmem a cobertura das precisões pedidas no enunciado, incluindo 25% e 75%. A referência `visits` já tem essa grelha, mas os seus resultados pertencem a outra política.
+Gerar a tabela interna por **taxa de erro** e a tabela formal por **taxa de acerto**, filtrando os mesmos registos quando a configuração coincidir. Confirmar que cada modelo avaliado no relatório tem os cinco níveis formais, incluindo 25% e 75%. Os resultados de `visits` são uma referência separada e não contam como partidas dos modelos adaptados.
 
 ## 7. Fecho
 
@@ -126,6 +128,6 @@ A grelha desta comparação usa os erros acima. Para os resultados que forem apr
 - [x] Confirmar 50 partidas por ordem, sem repetir ou omitir nenhuma semente por precisão.
 - [x] Conferir tabela e análise face aos dois ficheiros de resultados.
 - [ ] Adaptar e testar as perceções dos nove modelos do TP1.
-- [ ] Confirmar as 450 partidas e guardar o Markdown de resultados dos modelos do TP1.
+- [ ] Confirmar a cobertura das 450 partidas da grelha interna e dos níveis obrigatórios para os modelos do relatório, sem repetir partidas partilhadas, e guardar o Markdown com os resultados.
 
 Na revisão do relatório, explicitar a assistência de IA na implementação, validação e preparação do texto, conforme o enunciado. A montagem e revisão do PDF final ficam para o dia 14.
