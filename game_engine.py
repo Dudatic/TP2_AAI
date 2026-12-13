@@ -220,10 +220,12 @@ def update_world(game_state):
     
     if grid[pacman_pos[1]][pacman_pos[0]] == DOT:
         grid[pacman_pos[1]][pacman_pos[0]] = EMPTY
+        game_state['pellets_eaten'] += 1
         check_won(game_state)
         game_state['score'] += 1
     elif grid[pacman_pos[1]][pacman_pos[0]] == POWER_PELLET:
         grid[pacman_pos[1]][pacman_pos[0]] = EMPTY
+        game_state['pellets_eaten'] += 1
         check_won(game_state)
         game_state['score'] += 5
         game_state['scared_ghosts_steps'] = SCARED_GHOST_STEPS
@@ -295,7 +297,8 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
     pacman['previous_direction'] = pacman['direction'] = 'right'  # Initial movement direction
     game_state = {'pacman':pacman, 'ghosts':ghosts, 'grid':grid, 'grid_size':grid_size, 'cell_size':cell_size, 'score':0, 'scared_ghosts':0,
                   'running':True, 'scared_ghosts_timestamp':0, 'won':False, 'lost':False,
-                  'interrupted':False, 'step':0, 'scared_ghosts_steps':0,
+                  'interrupted':False, 'interruption_reason':None,
+                  'step':0, 'pellets_eaten':0, 'scared_ghosts_steps':0,
                   'record_escape_changes':record_escape_changes, 'escape_change_log':[],
                   'record_trace':record_trace, 'trace':[]}
     game_state['images'] = load_images(cell_size)
@@ -310,6 +313,7 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
     while game_state['running']:
         if max_steps is not None and game_state['step'] >= max_steps:
             game_state['interrupted'] = True
+            game_state['interruption_reason'] = 'step_limit'
             game_state['running'] = False
             break
         if not PACMAN_CONTINUOUS_MOTION:
@@ -319,6 +323,7 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     game_state['interrupted'] = True
+                    game_state['interruption_reason'] = 'window_closed'
                     game_state['running'] = False
                     break
         if not game_state['running']:
@@ -347,6 +352,7 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
                 },
                 'action': pacman['direction'],
                 'score_before': game_state['score'],
+                'pellets_before': game_state['pellets_eaten'],
             })
         move_agent(pacman, game_state['grid'])
 
@@ -374,6 +380,7 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
         if record_trace:
             game_state['trace'][-1]['pacman_position_after'] = [pacman['x'], pacman['y']]
             game_state['trace'][-1]['score_after'] = game_state['score']
+            game_state['trace'][-1]['pellets_after'] = game_state['pellets_eaten']
 
     if game_state['won']:
         status = 'victory'
@@ -390,6 +397,8 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
             'status': status,
             'score': game_state['score'],
             'steps': game_state['step'],
+            'pellets_eaten': game_state['pellets_eaten'],
+            'interruption_reason': game_state['interruption_reason'],
             'escape_changes': game_state['escape_change_log'],
             'trace': game_state['trace'],
         }

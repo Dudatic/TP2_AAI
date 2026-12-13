@@ -8,6 +8,7 @@ import argparse
 import json
 import random
 from functools import partial
+from pathlib import Path
 
 import agents
 import game_engine
@@ -52,12 +53,15 @@ def main():
     parser.add_argument('--seed', type=int, default=10)
     parser.add_argument('--sensor-accuracy', type=float, default=0.5)
     parser.add_argument('--max-steps', type=int, default=1000)
-    parser.add_argument('--output', default='cycle_order2_seed10.json')
+    parser.add_argument('--policy', choices=('baseline', 'visits'), default='baseline')
+    parser.add_argument('--output', type=Path)
     args = parser.parse_args()
+    suffix = '' if args.policy == 'baseline' else '_visits'
+    output = args.output or Path(__file__).with_name(f'cycle_order2_seed{args.seed}{suffix}.json')
     random.seed(args.seed)
     game_engine.VISUALISE = False
     result = game_engine.main(
-        partial(agents.pacmanHMM, order=2),
+        partial(agents.pacmanHMM, order=2, visit_tiebreak=args.policy == 'visits'),
         [agents.blinky_agent],
         [agents.random_walk],
         map_file='maps/originalClassic-single-ghost.txt',
@@ -70,17 +74,18 @@ def main():
         'seed': args.seed,
         'sensor_accuracy': args.sensor_accuracy,
         'order': 2,
+        'policy': args.policy,
         'steps': result['steps'],
         'score': result['score'],
         'status': result['status'],
         'trace': result['trace'],
         'cycle': find_repeated_cycle(result['trace']),
     }
-    with open(args.output, 'w', encoding='utf-8') as output_file:
+    with output.open('w', encoding='utf-8') as output_file:
         json.dump(report, output_file, indent=2)
         output_file.write('\n')
     summary = {key: value for key, value in report.items() if key != 'trace'}
-    print(json.dumps({'output': args.output, **summary}, sort_keys=True))
+    print(json.dumps({'output': str(output), **summary}, sort_keys=True))
 
 
 if __name__ == '__main__':

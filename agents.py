@@ -48,9 +48,17 @@ def random_walk(agent, game_state):
     agent['direction'] = random.choice(directions)
 
 
-def choose_escape_direction(game_state, belief, prediction):
+def choose_escape_direction(game_state, belief, prediction, *, visit_tiebreak=False):
     """Choose a low-risk legal exit, then use TP1 pellet and direction ties."""
     pacman = game_state['pacman']
+    if visit_tiebreak:
+        pellets_eaten = game_state.get('pellets_eaten', 0)
+        if pacman.get('visited_at_pellet_count') != pellets_eaten:
+            pacman['visited_at_pellet_count'] = pellets_eaten
+            pacman['visits_since_pellet'] = {}
+        visits = pacman['visits_since_pellet']
+        position = (pacman['x'], pacman['y'])
+        visits[position] = visits.get(position, 0) + 1
     destinations = pacman_perceptions.legal_exit_destinations(game_state)
     if not destinations:
         pacman['exit_choice'] = None
@@ -91,6 +99,9 @@ def choose_escape_direction(game_state, belief, prediction):
         power_routes = [direction for direction in tied if scores[direction][1] > 0]
         if power_routes:
             tied = power_routes
+        if visit_tiebreak and best_points == 0:
+            fewest = min(visits.get(destinations[direction], 0) for direction in tied)
+            tied = [direction for direction in tied if visits.get(destinations[direction], 0) == fewest]
         return next(direction for direction in direction_priority if direction in tied)
 
     pellet_only = pellet_choice(list(destinations))
@@ -359,7 +370,7 @@ def bayesian_filter_second_order(observation, model):
     model['has_observation'] = True
 
 
-def pacmanHMM(game_state, order=1):
+def pacmanHMM(game_state, order=1, *, visit_tiebreak=False):
     pacman = game_state['pacman']
     valid_positions = game_state['valid_positions']
     true_prob = pacman['ghost_true_prob']
@@ -410,6 +421,7 @@ def pacmanHMM(game_state, order=1):
         game_state,
         pacman['model']['belief'],
         pacman['model']['prediction'],
+        visit_tiebreak=visit_tiebreak,
     )
     if direction is not None:
         # choose_escape_direction returns an absolute, legal engine direction.

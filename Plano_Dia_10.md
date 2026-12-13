@@ -104,7 +104,7 @@ O agente selecionado no TP1 é o modelo 9, que chama `_model_6_choose_action`. A
 
 O ponto de integração é a construção de `ghost_distances` em `_model_6_choose_action`, na chamada `pacman_perceptions.ghost_distance_relative(game_state, relative)`. A perceção original percorre as células em linha até à primeira parede ou ao limite do mapa e devolve a distância ao fantasma normal visível mais próximo, ou `None`. O modelo considera a distância urgente até três células. O teste simula esse sinal de urgência somando a crença nas três primeiras células visíveis e aplicando o limiar provisório de 0,5. A posição correspondente a `belief[i]` vem de `valid_positions[i]`, pela mesma ordem do HMM. [Perceção do TP1](https://github.com/Dudatic/TP1-AAI/blob/main/pacman_perceptions.py#L346-L375)
 
-Corre `python -B teste_fuga_crencas.py` para repetir os seis casos. As decisões e as condições de urgência lateral coincidiram com a regra original do TP1 nos cenários equivalentes com a posição real do fantasma conhecida.
+Os seis casos deste dia coincidiram com a regra original do TP1 nos cenários equivalentes com a posição real do fantasma conhecida. Corre `python -B -m testes.teste_fuga_crencas` para executar o conjunto de testes atual.
 
 | Caso | Esperado | Obtido |
 |---|---|---|

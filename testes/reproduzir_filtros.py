@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from pathlib import Path
 
 import agents
 import game_engine
@@ -246,8 +247,8 @@ def top_cells(distribution, positions, count=5):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--trajectory', default='trajectory_seed10.json')
-    parser.add_argument('--output', default='filter_replay_seed10.json')
+    parser.add_argument('--trajectory', default=Path(__file__).with_name('trajectory_seed10.json'))
+    parser.add_argument('--output', default=Path(__file__).with_name('filter_replay_seed10.json'))
     args = parser.parse_args()
     with open(args.trajectory, encoding='utf-8') as trajectory_file:
         trajectory = json.load(trajectory_file)
@@ -255,7 +256,7 @@ def main():
     with open(args.output, 'w', encoding='utf-8') as output_file:
         json.dump(result, output_file, indent=2)
         output_file.write('\n')
-    print(json.dumps({'output': args.output, **result}, sort_keys=True))
+    print(json.dumps({'output': str(args.output), **result}, sort_keys=True))
 
 
 if __name__ == '__main__':
