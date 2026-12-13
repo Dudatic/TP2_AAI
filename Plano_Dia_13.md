@@ -7,7 +7,7 @@
 | Pessoa | Tarefa | Evidência a conferir |
 |---|---|---|
 | Duarte | **Concluído.** Validar os dois HMM, comparar as crenças a 10%, 50% e 90% de precisão e preparar a secção do relatório. | Replay dos mesmos 433 passos, figura com escala comum e [secção do modelo](relatorio/Modelo_HMM.md). |
-| Neves | **Por fazer.** Integrar os modelos 1 a 9 do TP1, adaptar as perceções de fantasma ao TP2 e avaliar os nove na grelha interna. Dar prioridade à grelha do enunciado para os modelos que forem ao relatório, reutilizando partidas coincidentes. | Nove modelos selecionáveis, testes da adaptação, dados brutos e um Markdown com os resultados de todos os modelos. |
+| Neves | **Concluído.** Integrar os modelos 1 a 9 do TP1, adaptar as perceções ao TP2 e avaliar os nove modelos nas grelhas interna e formal, reutilizando as condições coincidentes. | Nove modelos selecionáveis, testes artificiais, 630 partidas únicas e [relatório dos resultados](testes/Resultados_Modelos_TP1.md). |
 | Ambos | Rever o desempenho e integrar os resultados no PDF. | Identificar qual foi a política em cada experiência e separar a comparação das ordens do HMM da comparação dos agentes do TP1. |
 
 ### Trabalho já feito na parte do Duarte
@@ -95,6 +95,16 @@ O modelo de transição da 2.ª ordem aproxima a direção anterior do Blinky pe
 4. Confirmar o contrato das perceções antigas. As deteções direcionais precisam de devolver um booleano e respeitar o alcance e as paredes. A perceção de distância precisa de devolver uma distância em células ou `None`. Converter frente, direita, esquerda e atrás a partir do rumo do Pac-Man. Definir e documentar uma regra única para converter a massa probabilística de cada zona para estes dois formatos, com o mesmo limiar para todos os modelos durante o lote. Preservar o tratamento do fantasma assustado nos modelos que dele dependem.
 5. Testar com crenças artificiais antes do lote. Verificar risco atual e previsto à esquerda e à direita, massa depois de uma parede, fantasma próximo versus distante, único movimento legal e uma jogada em que a memória do modelo 9 altera a escolha. Fazer uma partida curta por modelo e confirmar o número do agente no registo. O módulo original é uma referência até esta integração estar feita.
 
+**6.1.1 concluído:** `agents_tp1.py` continua preservado como cópia de referência. As nove políticas Pac-Man, a tabela `PACMAN_MODELS` e os auxiliares de decisão foram integrados em `agents.py` do TP2. Foram acrescentados em `pacman_perceptions.py` os helpers relativos, direcionais, de distância e de pontuação requeridos pelas políticas. As chamadas ao setter usam um adaptador para a assinatura do motor TP2; o motor e os agentes de fantasmas TP2, incluindo Blinky, não foram substituídos. Nesta etapa as perceções mantêm o contrato original e ainda consultam a posição real do fantasma.
+
+**6.1.2 concluído:** o jogo aceita `--agent tp1 --model 1` até `--model 9`; sem `--agent tp1`, mantém o HMM como agente predefinido. O avaliador aceita `--policy tp1 --model 1 2 ... 9`, inclui o modelo em cada registo JSONL e mantém as variantes `baseline` e `visits`. A verificação direta substituiu temporariamente as nove entradas do seletor por funções de marcação e confirmou que cada número chama a entrada correspondente; o número 10 é rejeitado. `py_compile` confirmou a sintaxe dos três ficheiros alterados. Exemplos: `python -B pacman.py --agent tp1 --model 4` e `python -B -m testes.demonstrar_fuga --policy tp1 --model 4 --seeds 10 --sensor-accuracy 0.5 --max-steps 1000`. Esta seleção ainda usa as perceções TP1 atuais; ligar crença e previsão do HMM às perceções é o ponto 6.1.3/6.1.4.
+
+**6.1.3 concluído:** `update_pacman_hmm` separa a leitura e atualização do filtro da escolha da ação. `pacmanHMM` e o seletor TP1 chamam essa atualização uma vez no início de cada jogada; o filtro guarda a ordem usada e reinicializa o modelo apenas se a ordem mudar. O agente TP1 recebe `pacman['model']['belief']` e `prediction`, indexados pela ordem `valid_positions`. O sensor continua a ser o único consumidor das coordenadas verdadeiras do Blinky no cálculo da decisão.
+
+**6.1.4 implementado e confirmado:** as deteções direcionais somam a massa de cada vetor no raio livre até à parede e devolvem um `bool` quando o maior total entre crença e previsão atinge `0.5`. A distância devolve a primeira célula cujo total acumulado atinge o mesmo limiar, ou `None`. Frente/direita/esquerda/atrás são convertidas pelo rumo atual do Pac-Man. Deteções e distâncias ignoram o Blinky quando está assustado ou inativo, consultando apenas esse estado, não as coordenadas. Os testes artificiais do ponto 6.1.5 confirmaram alcance, paredes, distâncias, conversão relativa e tratamento de fantasma assustado. A atualização anterior confirmou também uma leitura por jogada, vetores normalizados e massa de previsão/crença processada sem usar a posição verdadeira na decisão. `py_compile` passou.
+
+**6.1.5 validado:** `python -B -m unittest -v testes.teste_percecoes_modelos_tp1` passou nos cinco grupos de testes: risco atual e previsto à esquerda/direita, alcance/parede/distâncias, direções relativas e fantasma assustado, saída legal única e memória do modelo 9 a mudar de direita para esquerda. `python -B -m testes.teste_fuga_crencas` também passou nos cenários de risco e pastilhas. Uma partida curta de três passos por modelo foi executada a partir do mapa oficial com HMM de 2.ª ordem, semente 10 e precisão 0.5; os nove registos confirmam `policy=tp1` e `model` de 1 a 9. Como o limite foi deliberadamente curto, os nove resultados estão marcados como interrupções. Os dados estão em [validacao_modelos_tp1.jsonl](testes/validacao_modelos_tp1.jsonl). Estes são testes de integração curtos, não resultados do lote de avaliação.
+
 ### 6.2. Correr as duas grelhas sem repetir partidas
 
 O parâmetro do TP2 recebe a **precisão**, isto é, a probabilidade de a leitura estar certa. Para pedir um erro `e`, passar `1 − e` ao sensor.
@@ -121,13 +131,23 @@ Na análise, indicar qual dos nove agentes se saiu melhor em cada taxa de erro e
 
 Gerar a tabela interna por **taxa de erro** e a tabela formal por **taxa de acerto**, filtrando os mesmos registos quando a configuração coincidir. Confirmar que cada modelo avaliado no relatório tem os cinco níveis formais, incluindo 25% e 75%. Os resultados de `visits` são uma referência separada e não contam como partidas dos modelos adaptados.
 
+**6.2 concluído:** corri os nove modelos, sementes 10–19, ordem 2, mapa oficial, limite de 1 000 passos e as sete precisões únicas `0.10`, `0.25`, `0.30`, `0.50`, `0.70`, `0.75`, `0.90`. Isto corresponde à união das grelhas interna e formal, num total de 630 partidas, sem repetir condições coincidentes. Comando usado:
+
+```bash
+python -B -m testes.demonstrar_fuga --policy tp1 --model 1 2 3 4 5 6 7 8 9 --order 2 --seeds 10 11 12 13 14 15 16 17 18 19 --sensor-accuracy 0.1 0.25 0.3 0.5 0.7 0.75 0.9 --max-steps 1000 --version dia13-tp1-hmm2-percepcoes-v1 --output testes/avaliacao_modelos_tp1_ordem2.jsonl
+```
+
+Foram validados 630 registos e 630 combinações únicas de modelo, precisão e semente; cada condição tem dez partidas. O JSONL guarda modelo, ordem, versão, semente, erro, precisão, pontuação, passos, estado e motivo de interrupção. Houve 158 vitórias, 287 derrotas e 185 interrupções por limite de passos. Dados brutos: [avaliacao_modelos_tp1_ordem2.jsonl](testes/avaliacao_modelos_tp1_ordem2.jsonl).
+
+**6.3 concluído:** [Resultados_Modelos_TP1.md](testes/Resultados_Modelos_TP1.md) contém as 45 combinações internas e as 45 formais, respetivamente por erro e precisão, com médias, vitórias/10, derrotas e interrupções. A análise compara os agentes, comenta 70% e 90% de erro e explica a decisão do passo 391 do modelo 4, sustentada por um registo de diagnóstico separado. Os lotes `visits` foram excluídos.
+
 ## 7. Fecho
 
 - [x] Figura comparável a 10%, 50% e 90% com sementes, passo e leitura documentados.
 - [x] Texto técnico, regra de fuga e metodologia preparados para o relatório.
 - [x] Confirmar 50 partidas por ordem, sem repetir ou omitir nenhuma semente por precisão.
 - [x] Conferir tabela e análise face aos dois ficheiros de resultados.
-- [ ] Adaptar e testar as perceções dos nove modelos do TP1.
-- [ ] Confirmar a cobertura das 450 partidas da grelha interna e dos níveis obrigatórios para os modelos do relatório, sem repetir partidas partilhadas, e guardar o Markdown com os resultados.
+- [x] Adaptar e testar as perceções dos nove modelos do TP1.
+- [x] Confirmar a cobertura das 450 partidas da grelha interna e dos níveis formais, reutilizar as partidas coincidentes e guardar o Markdown com os resultados.
 
 Na revisão do relatório, explicitar a assistência de IA na implementação, validação e preparação do texto, conforme o enunciado. A montagem e revisão do PDF final ficam para o dia 14.
