@@ -10,7 +10,7 @@
 | `model['prediction'][i]` | Probabilidade de o fantasma estar nessa célula depois do próximo movimento, antes de receber outra leitura. |
 
 1. **Confirmado nos dois modos.** Os vetores seguem a mesma ordem de células válidas, têm o mesmo comprimento e somam 1.
-2. O Duarte trabalha no filtro em `agents.py`. O colega começa pela perceção em `pacman_perceptions.py` e pelos testes em `teste_fuga_crencas.py`.
+2. O Duarte trabalha no filtro em `agents.py`. O colega começa pela perceção em `pacman_perceptions.py` e pelos testes em `testes/teste_fuga_crencas.py`.
 3. O Duarte fechou as alterações ao filtro. O colega fica responsável pela ligação final da fuga em `pacmanHMM`, imediatamente após a atualização do modelo. Pode desenvolver a perceção com vetores artificiais e usar os vetores do HMM quando ligar a decisão ao jogo.
 
 ## 1. Duarte — previsão de 1.ª ordem e filtro de 2.ª ordem
@@ -43,7 +43,7 @@
 ### Validação e comandos
 
 ```powershell
-python -B -m unittest -v teste_hmm
+python -B -m unittest -v testes.teste_hmm
 python -B pacman.py --order 1
 python -B pacman.py --order 2
 ```
@@ -68,7 +68,7 @@ Em `pacmanHMM`, os dois vetores ficam prontos imediatamente antes de `random_wal
 
 **Estado final:** os nove cenários chamam a função de fuga que corre no jogo. Passaram os casos de perigo só na crença atual, perigo só na previsão e escolha de pastilhas num cruzamento de três saídas.
 
-Atualizar `teste_fuga_crencas.py` para chamar a função usada por `pacmanHMM`. Cada caso deve verificar o risco por saída e a direção devolvida. Qualquer falha deve fazer o script terminar com um código de saída diferente de zero.
+Atualizar `testes/teste_fuga_crencas.py` para chamar a função usada por `pacmanHMM`. Cada caso deve verificar o risco por saída e a direção devolvida. Qualquer falha deve fazer o script terminar com um código de saída diferente de zero.
 
 | Cenário | Resultado esperado |
 |---|---|
@@ -84,7 +84,7 @@ Atualizar `teste_fuga_crencas.py` para chamar a função usada por `pacmanHMM`. 
 
 - [x] Correr o mapa oficial com um fantasma e sensor a 50%. Na semente 11, passo registado como 516, as saídas legais eram `up` e `down`. O risco de `up` era 0,6333 e o de `down` era praticamente zero. A decisão de fuga mudou de `up` para `down`.
 - [x] Correr duas partidas seguidas. As sementes 10 e 11 deram derrota e 218 pontos em ambas. Os cenários controlados confirmaram vitória e interrupção. O teste de fecho da janela confirmou que o resultado é `interrupted` sem executar outro passo.
-- [x] Registar os comandos para repetir a validação. Usar `python -B teste_fuga_crencas.py` para os testes e `python -B demonstrar_fuga.py --seeds 10 11 --max-steps 2000` para as partidas e os cenários controlados.
+- [x] Registar os comandos para repetir a validação. Usar `python -B -m testes.teste_fuga_crencas` para os testes e `python -B -m testes.demonstrar_fuga --seeds 10 11 --max-steps 2000` para as partidas e os cenários controlados.
 
 **Entrega do colega:** a perceção e a decisão são chamadas durante o jogo, os testes passam pela mesma função e há um passo registado em que a crença alterou a direção.
 

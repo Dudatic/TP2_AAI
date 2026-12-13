@@ -7,6 +7,7 @@ os.environ.setdefault('PYGAME_HIDE_SUPPORT_PROMPT', '1')
 import argparse
 import json
 import random
+from pathlib import Path
 
 import agents
 import game_engine
@@ -64,7 +65,7 @@ def main():
     parser.add_argument('--seed', type=int, default=10)
     parser.add_argument('--sensor-accuracy', type=float, default=0.5)
     parser.add_argument('--max-steps', type=int, default=1000)
-    parser.add_argument('--output', default='trajectory_seed10.json')
+    parser.add_argument('--output', default=Path(__file__).with_name('trajectory_seed10.json'))
     args = parser.parse_args()
     if not 0.0 <= args.sensor_accuracy <= 1.0:
         parser.error('--sensor-accuracy tem de estar entre 0 e 1')
@@ -74,7 +75,7 @@ def main():
         json.dump(trajectory, output_file, indent=2)
         output_file.write('\n')
     print(json.dumps({
-        'output': args.output,
+        'output': str(args.output),
         'seed': trajectory['seed'],
         'sensor_accuracy': trajectory['sensor_accuracy'],
         'valid_positions': len(trajectory['valid_positions']),
