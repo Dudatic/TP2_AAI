@@ -45,13 +45,19 @@ def main():
     parser.add_argument('--max-steps', type=int, default=20000)
     parser.add_argument('--order', type=int, choices=(1, 2), default=1)
     parser.add_argument('--sensor-accuracy', nargs='+', type=sensor_accuracy, default=(0.5,))
-    parser.add_argument('--policy', nargs='+', choices=('baseline', 'visits'), default=('baseline',))
+    parser.add_argument('--policy', nargs='+', choices=('baseline', 'visits', 'tp1'), default=('baseline',))
+    parser.add_argument('--model', nargs='+', type=int, choices=range(1, 10),
+                        help='TP1 model number(s), used with --policy tp1')
     parser.add_argument('--version', default='working-tree')
     parser.add_argument('--output', type=Path, help='New JSON Lines file for the official games')
     parser.add_argument('--visual', action='store_true')
     args = parser.parse_args()
     if args.max_steps < 0:
         parser.error('--max-steps must be non-negative')
+    if 'tp1' in args.policy and not args.model:
+        parser.error('--policy tp1 requires --model with one or more numbers from 1 to 9')
+    if 'tp1' not in args.policy and args.model:
+        parser.error('--model can only be used with --policy tp1')
 
     if not args.visual:
         os.environ.setdefault('SDL_VIDEODRIVER', 'dummy')
@@ -64,35 +70,43 @@ def main():
     by_condition = {}
     output_context = args.output.open('x', encoding='utf-8') if args.output else nullcontext()
     with output_context as output:
-        for variant, accuracy, seed in product(args.policy, args.sensor_accuracy, args.seeds):
-            policy = partial(agents.pacmanHMM, order=args.order, visit_tiebreak=variant == 'visits')
-            random.seed(seed)
-            result = game_engine.main(
-                policy, [agents.blinky_agent], [agents.random_walk],
-                map_file=map_file, ghost_true_prob=accuracy, return_result=True,
-                max_steps=args.max_steps, record_escape_changes=True, record_trace=True,
-            )
-            changes = result.pop('escape_changes')
-            trace = result.pop('trace')
-            record = {
-                'version': args.version, 'policy': variant, 'map': map_file,
-                'seed': seed, 'order': args.order, 'sensor_accuracy': accuracy,
-                'max_steps': args.max_steps, **result,
-                'longest_without_pellet': longest_without_pellet(trace),
-                'first_escape_changed_from_pellet_choice': changes[0] if changes else None,
-                'escape_change_count': len(changes),
-            }
-            by_condition.setdefault((variant, accuracy), []).append(record)
-            line = json.dumps(record, sort_keys=True)
-            print(line)
-            if output is not None:
-                output.write(line + '\n')
-                output.flush()
+        for variant in args.policy:
+            models = args.model if variant == 'tp1' else (None,)
+            for model, accuracy, seed in product(models, args.sensor_accuracy, args.seeds):
+                if variant == 'tp1':
+                    policy = partial(agents.pacman_reactive_agent, model_number=model,
+                                     order=args.order)
+                else:
+                    policy = partial(agents.pacmanHMM, order=args.order, visit_tiebreak=variant == 'visits')
+                random.seed(seed)
+                result = game_engine.main(
+                    policy, [agents.blinky_agent], [agents.random_walk],
+                    map_file=map_file, ghost_true_prob=accuracy, return_result=True,
+                    max_steps=args.max_steps, record_escape_changes=True, record_trace=True,
+                )
+                changes = result.pop('escape_changes')
+                trace = result.pop('trace')
+                record = {
+                    'version': args.version, 'policy': variant, 'model': model, 'map': map_file,
+                    'seed': seed, 'order': args.order, 'sensor_accuracy': accuracy,
+                    'sensor_error_rate': round(1.0 - accuracy, 10),
+                    'max_steps': args.max_steps, **result,
+                    'longest_without_pellet': longest_without_pellet(trace),
+                    'first_escape_changed_from_pellet_choice': changes[0] if changes else None,
+                    'escape_change_count': len(changes),
+                }
+                by_condition.setdefault((variant, model, accuracy), []).append(record)
+                line = json.dumps(record, sort_keys=True)
+                print(line)
+                if output is not None:
+                    output.write(line + '\n')
+                    output.flush()
 
-    for (variant, accuracy), records in by_condition.items():
+    for (variant, model, accuracy), records in by_condition.items():
         print(json.dumps({
             'summary': True, 'version': args.version, 'order': args.order,
-            'policy': variant, 'sensor_accuracy': accuracy, **summarize_games(records),
+            'policy': variant, 'model': model, 'sensor_accuracy': accuracy,
+            **summarize_games(records),
         }, sort_keys=True))
 
     # Tiny deterministic map confirms that a completed game is reported as a
