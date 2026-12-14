@@ -283,11 +283,35 @@ def predict_positions(belief, transitions):
     return prediction
 
 
+def build_sparse_transitions(transitions):
+    """Keep only legal nonzero transitions for repeated HMM predictions."""
+    return [
+        [(destination, probability)
+         for destination, probability in enumerate(row)
+         if probability > 0.0]
+        for row in transitions
+    ]
+
+
+def predict_positions_sparse(belief, transitions):
+    """Project a distribution using only legal destinations in each row."""
+    prediction = [0.0] * len(belief)
+    for origin, probability in enumerate(belief):
+        if probability == 0.0:
+            continue
+        for destination, transition in transitions[origin]:
+            prediction[destination] += probability * transition
+    return prediction
+
+
 def bayesian_filter(observation, model):
     # Before the first reading the ghost has not moved yet.
     predicted = model['belief']
     if model['has_observation']:
-        predicted = predict_positions(predicted, model['T'])
+        if 'T_sparse' in model:
+            predicted = predict_positions_sparse(predicted, model['T_sparse'])
+        else:
+            predicted = predict_positions(predicted, model['T'])
     likelihoods = [row[observation] for row in model['E']]
     posterior = [prior * likelihood for prior, likelihood in zip(predicted, likelihoods)]
     total = sum(posterior)
@@ -298,7 +322,10 @@ def bayesian_filter(observation, model):
         total = sum(posterior)
 
     model['belief'] = [probability / total for probability in posterior]
-    model['prediction'] = predict_positions(model['belief'], model['T'])
+    if 'T_sparse' in model:
+        model['prediction'] = predict_positions_sparse(model['belief'], model['T_sparse'])
+    else:
+        model['prediction'] = predict_positions(model['belief'], model['T'])
     model['has_observation'] = True
 
 
@@ -404,6 +431,7 @@ def update_pacman_hmm(game_state, order=1):
             'num_observations': num_states,
             'belief': [1.0 / num_states] * num_states,
             'T': transitions,
+            'T_sparse': build_sparse_transitions(transitions),
             'E': emissions,
             'has_observation': False,
         }

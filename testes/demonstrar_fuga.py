@@ -41,7 +41,12 @@ def summarize_games(records):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--seeds', nargs='+', type=int, default=(10, 11))
+    parser.add_argument('--seeds', nargs='+', type=int,
+                        help='Explicit random seeds; overrides --iterations and --seed-start')
+    parser.add_argument('--iterations', type=int, default=100,
+                        help='Number of seeds per condition when --seeds is omitted (default: 100)')
+    parser.add_argument('--seed-start', type=int, default=10,
+                        help='First seed when generating seeds from --iterations (default: 10)')
     parser.add_argument('--max-steps', type=int, default=20000)
     parser.add_argument('--order', type=int, choices=(1, 2), default=1)
     parser.add_argument('--sensor-accuracy', nargs='+', type=sensor_accuracy, default=(0.5,))
@@ -54,6 +59,9 @@ def main():
     args = parser.parse_args()
     if args.max_steps < 0:
         parser.error('--max-steps must be non-negative')
+    if args.iterations < 1:
+        parser.error('--iterations must be at least 1')
+    seeds = args.seeds if args.seeds is not None else range(args.seed_start, args.seed_start + args.iterations)
     if 'tp1' in args.policy and not args.model:
         parser.error('--policy tp1 requires --model with one or more numbers from 1 to 9')
     if 'tp1' not in args.policy and args.model:
@@ -72,7 +80,7 @@ def main():
     with output_context as output:
         for variant in args.policy:
             models = args.model if variant == 'tp1' else (None,)
-            for model, accuracy, seed in product(models, args.sensor_accuracy, args.seeds):
+            for model, accuracy, seed in product(models, args.sensor_accuracy, seeds):
                 if variant == 'tp1':
                     policy = partial(agents.pacman_reactive_agent, model_number=model,
                                      order=args.order)
