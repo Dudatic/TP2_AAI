@@ -120,27 +120,6 @@ def run_cases():
         {'left': 0.7, 'right': 0.5}, 'right',
     )
 
-def test_visit_tiebreak():
-    junction = [(x, 3) for x in range(1, 6)] + [(3, 2)]
-    state = make_state(junction)
-    pacman = state['pacman']
-    belief = distribution(state, {(1, 3): 1.0})
-    prediction = distribution(state, {(5, 3): 1.0})
-
-    pacman['x'], pacman['y'] = 3, 2
-    agents.choose_escape_direction(state, belief, prediction, visit_tiebreak=True)
-    pacman['x'], pacman['y'] = PACMAN_POS
-    assert agents.choose_escape_direction(state, belief, prediction) == 'up'
-    assert agents.choose_escape_direction(state, belief, prediction, visit_tiebreak=True) == 'right'
-
-    dangerous = distribution(state, {(4, 3): 1.0})
-    assert agents.choose_escape_direction(state, belief, dangerous, visit_tiebreak=True) == 'left'
-
-    state['pellets_eaten'] = 1
-    assert agents.choose_escape_direction(state, belief, prediction, visit_tiebreak=True) == 'up'
-    print("Desempate por visitas, proteção contra perigo e reinício após pastilha — OK")
-
-
 def test_window_close():
     quit_event = pygame.event.Event(pygame.QUIT)
     grid = ['%%%%%', '%PG.%', '%%%%%']
@@ -159,5 +138,4 @@ def test_window_close():
 
 if __name__ == '__main__':
     run_cases()
-    test_visit_tiebreak()
     test_window_close()

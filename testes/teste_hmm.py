@@ -36,8 +36,8 @@ class TestHMM(unittest.TestCase):
 
     def test_primeira_ordem_preve_antes_de_novo_movimento(self):
         model = self.run_readings(1, [1])
-        self.assertEqual(model['belief'], [0.0, 1.0, 0.0])
-        self.assertEqual(model['prediction'], [0.5, 0.0, 0.5])
+        self.assertEqual(list(model['belief']), [0.0, 1.0, 0.0])
+        self.assertEqual(list(model['prediction']), [0.5, 0.0, 0.5])
 
     def test_segunda_ordem_distingue_os_dois_sentidos_do_corredor(self):
         for readings, pair, expected in (
@@ -47,19 +47,19 @@ class TestHMM(unittest.TestCase):
             with self.subTest(readings=readings):
                 model = self.run_readings(2, readings)
                 self.assertEqual(model['pair_belief'], {pair: 1.0})
-                self.assertEqual(model['belief'], [0.0, 1.0, 0.0])
-                self.assertEqual(model['prediction'], expected)
+                self.assertEqual(list(model['belief']), [0.0, 1.0, 0.0])
+                self.assertEqual(list(model['prediction']), expected)
 
     def test_segunda_ordem_permite_regressar_de_um_beco(self):
         model = self.run_readings(2, [1, 0])
         self.assertEqual(model['pair_belief'], {(1, 0): 1.0})
-        self.assertEqual(model['prediction'], [0.0, 1.0, 0.0])
+        self.assertEqual(list(model['prediction']), [0.0, 1.0, 0.0])
 
     def test_segunda_ordem_arranca_sem_direcao(self):
         model = self.run_readings(2, [0], true_prob=0.5)
         self.assertIsNone(model['pair_belief'])
-        self.assertEqual(model['belief'], [0.5, 0.25, 0.25])
-        self.assertEqual(model['prediction'], [0.125, 0.75, 0.125])
+        self.assertEqual(list(model['belief']), [0.5, 0.25, 0.25])
+        self.assertEqual(list(model['prediction']), [0.125, 0.75, 0.125])
         self.assertEqual(model['pair_prediction'], {
             (0, 1): 0.5, (1, 0): 0.125, (1, 2): 0.125, (2, 1): 0.25,
         })
@@ -72,7 +72,7 @@ class TestHMM(unittest.TestCase):
     def test_segunda_ordem_recupera_de_leitura_impossivel(self):
         model = self.run_readings(2, [0, 2])
         self.assertIsNone(model['pair_belief'])
-        self.assertEqual(model['belief'], [0.0, 0.0, 1.0])
+        self.assertEqual(list(model['belief']), [0.0, 0.0, 1.0])
         self.assertEqual(model['pair_prediction'], {(2, 1): 1.0})
 
 

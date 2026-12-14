@@ -52,16 +52,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--seed', type=int, default=10)
     parser.add_argument('--sensor-accuracy', type=float, default=0.5)
-    parser.add_argument('--max-steps', type=int, default=1000)
-    parser.add_argument('--policy', choices=('baseline', 'visits'), default='baseline')
+    parser.add_argument('--max-steps', type=int, default=3000)
+    parser.add_argument('--model', type=int, choices=range(1, 10), help='TP1 policy instead of baseline')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
-    suffix = '' if args.policy == 'baseline' else '_visits'
+    suffix = f'_modelo{args.model}' if args.model else ''
+    policy = (partial(agents.pacman_reactive_agent, model_number=args.model, order=2)
+              if args.model else partial(agents.pacmanHMM, order=2))
     output = args.output or Path(__file__).with_name(f'cycle_order2_seed{args.seed}{suffix}.json')
     random.seed(args.seed)
     game_engine.VISUALISE = False
     result = game_engine.main(
-        partial(agents.pacmanHMM, order=2, visit_tiebreak=args.policy == 'visits'),
+        policy,
         [agents.blinky_agent],
         [agents.random_walk],
         map_file='maps/originalClassic-single-ghost.txt',
@@ -74,7 +76,8 @@ def main():
         'seed': args.seed,
         'sensor_accuracy': args.sensor_accuracy,
         'order': 2,
-        'policy': args.policy,
+        'policy': 'tp1' if args.model else 'baseline',
+        'model': args.model,
         'steps': result['steps'],
         'score': result['score'],
         'status': result['status'],

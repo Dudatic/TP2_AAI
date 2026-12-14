@@ -14,7 +14,7 @@ import pygame
 
 import agents
 import game_engine
-from testes.reproduzir_filtros import build_models
+from testes.reproduzir_filtros import apply_score_event, build_models
 
 
 ACCURACIES = (0.1, 0.5, 0.9)
@@ -45,6 +45,7 @@ def compare_at_step(trajectory, target_step, sensor_seed):
         examples = []
         for accuracy, model in states.items():
             observed_index = real_index if draw < accuracy else wrong_index
+            apply_score_event(model, row)
             agents.bayesian_filter_second_order(observed_index, model)
             if row['step'] == target_step:
                 belief = model['belief']
@@ -119,7 +120,7 @@ def main():
     parser.add_argument('--trajectory', type=Path, default=Path(__file__).with_name('trajectory_seed10.json'))
     parser.add_argument('--step', type=int, default=30)
     parser.add_argument('--sensor-seed', type=int, default=10)
-    parser.add_argument('--output', type=Path, default=Path(__file__).with_name('mapa_calor_dia13.png'))
+    parser.add_argument('--output', type=Path, default=Path(__file__).with_name('mapa_calor.png'))
     args = parser.parse_args()
     trajectory = json.loads(args.trajectory.read_text(encoding='utf-8'))
     positions, ghost, examples = compare_at_step(trajectory, args.step, args.sensor_seed)

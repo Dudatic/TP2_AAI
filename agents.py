@@ -3,6 +3,8 @@ import pygame
 import pacman_perceptions
 import random
 import numpy as np
+from functools import lru_cache
+from collections.abc import Mapping
 
 
 
@@ -48,17 +50,9 @@ def random_walk(agent, game_state):
     agent['direction'] = random.choice(directions)
 
 
-def choose_escape_direction(game_state, belief, prediction, *, visit_tiebreak=False):
+def choose_escape_direction(game_state, belief, prediction):
     """Choose a low-risk legal exit, then use TP1 pellet and direction ties."""
     pacman = game_state['pacman']
-    if visit_tiebreak:
-        pellets_eaten = game_state.get('pellets_eaten', 0)
-        if pacman.get('visited_at_pellet_count') != pellets_eaten:
-            pacman['visited_at_pellet_count'] = pellets_eaten
-            pacman['visits_since_pellet'] = {}
-        visits = pacman['visits_since_pellet']
-        position = (pacman['x'], pacman['y'])
-        visits[position] = visits.get(position, 0) + 1
     destinations = pacman_perceptions.legal_exit_destinations(game_state)
     if not destinations:
         pacman['exit_choice'] = None
@@ -99,9 +93,6 @@ def choose_escape_direction(game_state, belief, prediction, *, visit_tiebreak=Fa
         power_routes = [direction for direction in tied if scores[direction][1] > 0]
         if power_routes:
             tied = power_routes
-        if visit_tiebreak and best_points == 0:
-            fewest = min(visits.get(destinations[direction], 0) for direction in tied)
-            tied = [direction for direction in tied if visits.get(destinations[direction], 0) == fewest]
         return next(direction for direction in direction_priority if direction in tied)
 
     pellet_only = pellet_choice(list(destinations))
@@ -304,28 +295,28 @@ def predict_positions_sparse(belief, transitions):
     return prediction
 
 
-def bayesian_filter(observation, model):
-    # Before the first reading the ghost has not moved yet.
-    predicted = model['belief']
-    if model['has_observation']:
-        if 'T_sparse' in model:
-            predicted = predict_positions_sparse(predicted, model['T_sparse'])
-        else:
-            predicted = predict_positions(predicted, model['T'])
-    likelihoods = [row[observation] for row in model['E']]
-    posterior = [prior * likelihood for prior, likelihood in zip(predicted, likelihoods)]
-    total = sum(posterior)
-    if total == 0.0:
-        # A reading outside the predicted support can occur after a respawn.
-        # Restart from a uniform prior conditioned on this reading.
-        posterior = likelihoods
-        total = sum(posterior)
+def _normalize(weights):
+    total = weights.sum()
+    if total <= 0:
+        raise ValueError("Impossible observation under every state")
+    return weights / total
 
-    model['belief'] = [probability / total for probability in posterior]
-    if 'T_sparse' in model:
-        model['prediction'] = predict_positions_sparse(model['belief'], model['T_sparse'])
-    else:
-        model['prediction'] = predict_positions(model['belief'], model['T'])
+
+def _position_update(observation, model):
+    # The first reading (including a restart) has no preceding movement.
+    prior = model['prediction'] if model['has_observation'] else model['belief']
+    likelihood = model['E'][:, observation]
+    weights = prior * likelihood
+    return _normalize(weights if weights.any() else likelihood)
+
+
+def bayesian_filter(observation, model):
+    """Reuse the previous one-step forecast, then condition and forecast once."""
+    _prepare_arrays(model)
+    belief = _position_update(observation, model)
+    src, dst, prob = model['edges']
+    model['belief'] = belief
+    model['prediction'] = np.bincount(dst, belief[src] * prob, minlength=len(belief))
     model['has_observation'] = True
 
 
@@ -348,108 +339,123 @@ def build_pair_transitions(transitions):
     return pair_transitions
 
 
-def predict_pairs(pair_belief, pair_transitions):
-    prediction = {}
-    for pair, probability in pair_belief.items():
-        for successor, transition in pair_transitions[pair].items():
-            prediction[successor] = prediction.get(successor, 0.0) + probability * transition
-    return prediction
+class PairMass(Mapping):
+    """Sparse pair distribution with a dictionary view for inspection/replay."""
+    def __init__(self, index, weights):
+        self.index = index
+        self.weights = weights
+
+    def __getitem__(self, pair):
+        value = self.weights[self.index[pair]]
+        if not value:
+            raise KeyError(pair)
+        return float(value)
+
+    def __iter__(self):
+        return (pair for pair, i in self.index.items() if self.weights[i])
+
+    def __len__(self):
+        return int(np.count_nonzero(self.weights))
 
 
-def current_position_distribution(pairs, num_states):
-    distribution = [0.0] * num_states
-    for (_, current), probability in pairs.items():
-        distribution[current] += probability
-    return distribution
+def _prepare_arrays(model):
+    """Index legal transitions once. No dense matrix of state pairs is needed."""
+    if 'edges' in model:
+        return
+    model['E'] = np.asarray(model['E'])
+    matrix = np.asarray(model['T'])
+    src, dst = np.nonzero(matrix)
+    model['edges'] = src, dst, matrix[src, dst]
+    if 'pair_transitions' in model:
+        index = {pair: i for i, pair in enumerate(zip(src.tolist(), dst.tolist()))}
+        triples = [(index[pair], index[nxt], prob)
+                   for pair, moves in model['pair_transitions'].items()
+                   for nxt, prob in moves.items()]
+        model['pair_index'] = index
+        model['pair_edges'] = tuple(np.asarray(col) for col in zip(*triples))
 
 
 def bayesian_filter_second_order(observation, model):
-    likelihoods = [row[observation] for row in model['E']]
-    pair_prediction = model.get('pair_prediction', {})
-    posterior = {
-        pair: probability * likelihoods[pair[1]]
-        for pair, probability in pair_prediction.items()
-        if probability > 0.0 and likelihoods[pair[1]] > 0.0
-    }
-    total = sum(posterior.values())
-    if total > 0.0:
-        pair_belief = {pair: probability / total for pair, probability in posterior.items()}
-        belief = current_position_distribution(pair_belief, model['num_states'])
-        pair_prediction = predict_pairs(pair_belief, model['pair_transitions'])
+    """Condition pairs on the current cell, then marginalize and predict."""
+    _prepare_arrays(model)
+    src, dst, prob = model['edges']
+    index = model['pair_index']
+    previous = model.get('pair_prediction')
+    n = model['num_states']
+    weights = None
+    if previous is not None:
+        weights = previous.weights * model['E'][dst, observation]
+    if weights is not None and weights.any():
+        posterior = _normalize(weights)
+        model['pair_belief'] = PairMass(index, posterior)
+        belief = np.bincount(dst, posterior, minlength=n)
+        start, end, probability = model['pair_edges']
+        forecast = np.bincount(end, posterior[start] * probability, minlength=len(src))
     else:
-        # Initially the heading is unknown. If an observation is impossible
-        # under the predicted pairs, restart from the reading and forget the heading.
-        prior = model['belief'] if not model['has_observation'] else [1.0] * model['num_states']
-        belief = [probability * likelihood for probability, likelihood in zip(prior, likelihoods)]
-        evidence = sum(belief)
-        belief = [probability / evidence for probability in belief]
-        pair_belief = None
-        pair_prediction = {
-            (origin, destination): belief[origin] * model['T'][origin][destination]
-            for origin, destination in model['pair_transitions']
-            if belief[origin] > 0.0
-        }
-
+        # No previous heading at initialization or after a reset.
+        model['pair_belief'] = None
+        belief = _position_update(observation, model)
+        forecast = belief[src] * prob
     model['belief'] = belief
-    model['prediction'] = current_position_distribution(pair_prediction, model['num_states'])
-    model['pair_belief'] = pair_belief
-    model['pair_prediction'] = pair_prediction
+    model['prediction'] = np.bincount(dst, forecast, minlength=n)
+    model['pair_prediction'] = PairMass(index, forecast)
     model['has_observation'] = True
 
 
-def update_pacman_hmm(game_state, order=1):
-    """Take one sensor reading and update this turn's HMM exactly once."""
-    pacman = game_state['pacman']
-    valid_positions = game_state['valid_positions']
-    true_prob = pacman['ghost_true_prob']
-
-    if pacman['model'] is None or pacman.get('hmm_order') != order:
-        num_states = len(valid_positions)
-        position_indices = {position: index for index, position in enumerate(valid_positions)}
-        transitions = [[0.0] * num_states for _ in valid_positions]
-        for origin, position in enumerate(valid_positions):
-            directions = game_engine.get_valid_directions(
-                position, game_state['grid'], game_state['grid_size']
-            )
-            if not directions:
-                transitions[origin][origin] = 1.0
-                continue
-            probability = 1.0 / len(directions)
-            for direction in directions:
-                destination = game_engine.compute_new_pos(position, direction)
-                transitions[origin][position_indices[destination]] = probability
-
-        emissions = [
-            [
-                calculate_observation_probability(valid_positions, state, reading, true_prob)
-                for reading in range(num_states)
-            ]
-            for state in range(num_states)
-        ]
-        pacman['model'] = {
-            'num_states': num_states,
-            'num_observations': num_states,
-            'belief': [1.0 / num_states] * num_states,
-            'T': transitions,
-            'T_sparse': build_sparse_transitions(transitions),
-            'E': emissions,
-            'has_observation': False,
-        }
-        if order == 2:
-            pacman['model']['pair_transitions'] = build_pair_transitions(transitions)
-        pacman['hmm_order'] = order
-
-    ghost_reading = pacman_perceptions.noisy_ghost_position_sensor(game_state, 0, true_prob)
-    observation = valid_positions.index(ghost_reading)
+@lru_cache(maxsize=10)
+def _layout(positions, accuracy, order):
+    """Share only fixed topology and sensor parameters across games."""
+    indices = {pos: i for i, pos in enumerate(positions)}
+    n = len(positions)
+    transition = np.zeros((n, n))
+    for i, (x, y) in enumerate(positions):
+        adjacent = [indices[pos] for pos in ((x-1,y),(x+1,y),(x,y-1),(x,y+1))
+                    if pos in indices] or [i]
+        transition[i, adjacent] = 1 / len(adjacent)
+    emission = np.full((n, n), calculate_observation_probability(positions, 0, 1, accuracy))
+    np.fill_diagonal(emission, calculate_observation_probability(positions, 0, 0, accuracy))
+    transition.flags.writeable = emission.flags.writeable = False
+    fixed = dict(num_states=n, num_observations=n, indices=indices, T=transition, E=emission)
     if order == 2:
-        bayesian_filter_second_order(observation, pacman['model'])
-    else:
-        bayesian_filter(observation, pacman['model'])
-
-    return pacman['model']
+        fixed['pair_transitions'] = build_pair_transitions(transition)
+    _prepare_arrays(fixed)
+    return fixed
 
 
-def pacmanHMM(game_state, order=1, *, visit_tiebreak=False):
+def reset_after_capture(model, spawn):
+    """Equal prior on the two collision phases, before assimilating the reading."""
+    # The ghost either stayed at spawn or made one legal move after respawning.
+    prior = model['T'][model['indices'][spawn]] * 0.5
+    prior[model['indices'][spawn]] += 0.5
+    for name in ('prediction', 'pair_prediction', 'pair_belief'):
+        model.pop(name, None)
+    model.update(belief=prior, has_observation=False)
+
+
+def update_pacman_hmm(game_state, order=1):
+    """One noisy reading per decision. Score delta is only a capture signal."""
+    pacman = game_state['pacman']
+    accuracy = pacman['ghost_true_prob']
+    if pacman['model'] is None or pacman.get('hmm_order') != order:
+        fixed = _layout(tuple(game_state['valid_positions']), accuracy, order)
+        n = fixed['num_states']
+        pacman['model'] = dict(fixed, belief=np.full(n, 1/n), has_observation=False,
+                                previous_score=0)
+        pacman['hmm_order'] = order
+    model = pacman['model']
+    score = game_state.get('score', 0)
+    if score - model['previous_score'] >= 10:
+        reset_after_capture(model, pacman_perceptions.spawn_position(game_state))
+    model['previous_score'] = score
+    reading = pacman_perceptions.noisy_ghost_position_sensor(game_state, 0, accuracy)
+    observation = model['indices'][reading]
+    update = bayesian_filter_second_order if order == 2 else bayesian_filter
+    update(observation, model)
+    pacman_perceptions.update_hearing(game_state)
+    return model
+
+
+def pacmanHMM(game_state, order=1):
     pacman = game_state['pacman']
     model = update_pacman_hmm(game_state, order)
 
@@ -458,7 +464,6 @@ def pacmanHMM(game_state, order=1, *, visit_tiebreak=False):
         game_state,
         model['belief'],
         model['prediction'],
-        visit_tiebreak=visit_tiebreak,
     )
     if direction is not None:
         # choose_escape_direction returns an absolute, legal engine direction.
@@ -537,9 +542,7 @@ def _choose_relative_direction_by_score(game_state, candidates):
 def pacman_model_1(game_state):
     """Model 1: evade normal ghosts using directions relative to Pac-Man."""
     pacman = game_state['pacman']
-    valid = game_engine.get_valid_directions(
-        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
-    )
+    valid = pacman_perceptions.local_exits(game_state)
     if not valid:
         return
 
@@ -599,9 +602,7 @@ def pacman_model_1(game_state):
 def pacman_model_2(game_state):
     """Model 2: evade normal ghosts, then seek the richest relative corridor."""
     pacman = game_state['pacman']
-    valid = game_engine.get_valid_directions(
-        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
-    )
+    valid = pacman_perceptions.local_exits(game_state)
     if not valid:
         return
 
@@ -681,9 +682,7 @@ def pacman_model_2(game_state):
 def pacman_model_3(game_state):
     """Model 3: seek pellets on safe exits at intersections, even under pursuit."""
     pacman = game_state['pacman']
-    valid = game_engine.get_valid_directions(
-        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
-    )
+    valid = pacman_perceptions.local_exits(game_state)
     if not valid:
         return
 
@@ -787,9 +786,7 @@ def pacman_model_3(game_state):
 def pacman_model_4(game_state):
     """Model 4: maximize pellet points, preferring power pellets on ties."""
     pacman = game_state['pacman']
-    valid = game_engine.get_valid_directions(
-        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
-    )
+    valid = pacman_perceptions.local_exits(game_state)
     if not valid:
         return
 
@@ -880,9 +877,7 @@ def pacman_model_4(game_state):
 def pacman_model_5(game_state):
     """Model 5: Model 2 ghost rules with weighted pellet points at intersections."""
     pacman = game_state['pacman']
-    valid = game_engine.get_valid_directions(
-        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
-    )
+    valid = pacman_perceptions.local_exits(game_state)
     if not valid:
         return
 
@@ -1029,29 +1024,9 @@ def _model_6_choose_action(game_state, valid):
             )
             return escape_relative, ghost_distances, has_urgent_ghost, has_visible_ghost
 
-    # A distant ghost is a warning: turn before a hazardous corridor ends.
+    # Only use the junction under Pac-Man, never inspect future side exits.
     if has_visible_ghost and not has_urgent_ghost and len(valid) >= 3:
-        nearest_ghost_distance = min(
-            distance for distance in ghost_distances.values()
-            if distance is not None
-        )
-        front_ghost_distance = ghost_distances['front']
-        front_direction = pacman_perceptions.relative_to_absolute_direction(
-            game_state, 'front'
-        )
-        front_route_distance, front_route_ends_dead_end = (
-            pacman_perceptions.distance_to_next_intersection_or_dead_end(
-                game_state, 'front'
-            )
-            if front_direction in valid else (0, False)
-        )
-        warning_turn_needed = (
-            (front_ghost_distance is not None and front_ghost_distance > 3)
-            or (
-                front_route_ends_dead_end
-                and front_route_distance <= nearest_ghost_distance
-            )
-        )
+        warning_turn_needed = ghost_detected['front']
         safe_side_directions = [
             relative for relative in ('right', 'left')
             if pacman_perceptions.relative_to_absolute_direction(
@@ -1123,9 +1098,7 @@ def _model_6_choose_action(game_state, valid):
 def pacman_model_6(game_state):
     """Model 6: early ghost warning, urgent escape at three cells or less."""
     pacman = game_state['pacman']
-    valid = game_engine.get_valid_directions(
-        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
-    )
+    valid = pacman_perceptions.local_exits(game_state)
     if not valid:
         return
 
@@ -1219,9 +1192,7 @@ def _model_7_choose_action(game_state, valid):
 def pacman_model_7(game_state):
     """Model 7A: choose exits by normal-ghost distance sensed on the four rays."""
     pacman = game_state['pacman']
-    valid = game_engine.get_valid_directions(
-        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
-    )
+    valid = pacman_perceptions.local_exits(game_state)
     if not valid:
         return
 
@@ -1246,11 +1217,9 @@ def _model_8_food_visible(game_state):
 
 
 def pacman_model_8(game_state):
-    """Model 8: break repeated right turns during pellet-free exploration."""
+    """Model 8: break repeated right turns or straight junctions during pellet-free exploration."""
     pacman = game_state['pacman']
-    valid = game_engine.get_valid_directions(
-        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
-    )
+    valid = pacman_perceptions.local_exits(game_state)
     if not valid:
         return
 
@@ -1260,13 +1229,9 @@ def pacman_model_8(game_state):
     food_visible = _model_8_food_visible(game_state)
 
     # Keep Model 7A as the source of normal movement, food choice and ghost safety.
-    chosen, _, intersection, ghost_distances = _model_7_choose_action(
+    chosen, urgent, intersection, ghost_distances = _model_7_choose_action(
         game_state, valid
     )
-    normal_ghost_visible = any(
-        distance is not None for distance in ghost_distances.values()
-    )
-
     # Any visible pellet interrupts the no-food counter. A pending turn is kept.
     if food_visible:
         right_turn_count = 0
@@ -1281,7 +1246,8 @@ def pacman_model_8(game_state):
         elif (
             intersection
             and not food_visible
-            and not normal_ghost_visible
+            and not urgent
+            and ghost_distances['left'] is None
             and 'left' in [
                 relative for relative in relative_direction_order()
                 if pacman_perceptions.relative_to_absolute_direction(
@@ -1292,7 +1258,7 @@ def pacman_model_8(game_state):
             chosen = 'left'
             pending_left = False
             right_turn_count = 0
-    elif not food_visible and chosen == 'right':
+    elif not food_visible and (chosen == 'right' or (intersection and chosen == 'front')):
         right_turn_count = min(right_turn_count + 1, MODEL_8_COUNTER_LIMIT)
         if right_turn_count == MODEL_8_COUNTER_LIMIT:
             pending_left = True
@@ -1321,11 +1287,9 @@ def _model_9_food_visible(game_state):
 
 
 def pacman_model_9(game_state):
-    """Model 9: Model 6 with the three-right-turn memory feature."""
+    """Model 9: Model 6 with the three-turn exploration memory."""
     pacman = game_state['pacman']
-    valid = game_engine.get_valid_directions(
-        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
-    )
+    valid = pacman_perceptions.local_exits(game_state)
     if not valid:
         return
 
@@ -1335,7 +1299,7 @@ def pacman_model_9(game_state):
     food_visible = _model_9_food_visible(game_state)
 
     # Model 6 remains the source of food choice and ghost-safety decisions.
-    chosen, _, _, normal_ghost_visible = _model_6_choose_action(game_state, valid)
+    chosen, ghost_distances, urgent, _ = _model_6_choose_action(game_state, valid)
     intersection = len(valid) >= 3
 
     if food_visible:
@@ -1348,7 +1312,8 @@ def pacman_model_9(game_state):
         elif (
             intersection
             and not food_visible
-            and not normal_ghost_visible
+            and not urgent
+            and ghost_distances['left'] is None
             and 'left' in [
                 relative for relative in relative_direction_order()
                 if pacman_perceptions.relative_to_absolute_direction(
@@ -1359,7 +1324,7 @@ def pacman_model_9(game_state):
             chosen = 'left'
             pending_left = False
             right_turn_count = 0
-    elif not food_visible and chosen == 'right':
+    elif not food_visible and (chosen == 'right' or (intersection and chosen == 'front')):
         right_turn_count = min(right_turn_count + 1, MODEL_9_COUNTER_LIMIT)
         if right_turn_count == MODEL_9_COUNTER_LIMIT:
             pending_left = True

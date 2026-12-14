@@ -1,1 +1,7 @@
 __pycache__/
+
+# Saídas locais dos diagnósticos. Manter a campanha e a trajetória de teste.
+testes/cycle_order*_seed*.json
+testes/trajectory_analysis_seed*.json
+testes/filter_replay_seed*.json
+testes/mapa_calor.png

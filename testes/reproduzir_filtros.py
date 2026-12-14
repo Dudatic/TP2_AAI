@@ -4,6 +4,8 @@ import argparse
 import json
 from pathlib import Path
 
+import numpy as np
+
 import agents
 import game_engine
 
@@ -45,9 +47,12 @@ def build_models(trajectory):
     ]
     common = {
         'num_states': num_states,
+        'indices': position_indices,
+        'spawn': next((x, y) for y, row in enumerate(map_data)
+                      for x, tile in enumerate(row) if tile == game_engine.GHOST),
         'num_observations': num_states,
         'belief': [1.0 / num_states] * num_states,
-        'T': transitions,
+        'T': np.asarray(transitions),
         'E': emissions,
         'has_observation': False,
     }
@@ -55,6 +60,14 @@ def build_models(trajectory):
     second_order = {**common, 'belief': common['belief'][:],
                     'pair_transitions': agents.build_pair_transitions(transitions)}
     return valid_positions, first_order, second_order
+
+
+def apply_score_event(model, row):
+    # Old recordings with no per-turn score cannot reconstruct this signal.
+    if 'score_before' in row:
+        if row['score_before'] - model.get('previous_score', 0) >= 10:
+            agents.reset_after_capture(model, model['spawn'])
+        model['previous_score'] = row['score_before']
 
 
 def replay(trajectory):
@@ -74,6 +87,8 @@ def replay(trajectory):
         observation = row['reading_index']
         if not 0 <= observation < len(positions):
             raise ValueError(f'Índice de leitura inválido no passo {t}: {observation}')
+        apply_score_event(first, row)
+        apply_score_event(second, row)
         agents.bayesian_filter(observation, first)
         agents.bayesian_filter_second_order(observation, second)
 
@@ -125,8 +140,8 @@ def replay(trajectory):
                     'order1_minus_order2': difference,
                     'order1_prediction_top': top_cells(first['prediction'], positions),
                     'order2_prediction_top': top_cells(second['prediction'], positions),
-                    'order1_prediction_distribution': first['prediction'][:],
-                    'order2_prediction_distribution': second['prediction'][:],
+                    'order1_prediction_distribution': first['prediction'].tolist(),
+                    'order2_prediction_distribution': second['prediction'].tolist(),
                 }
 
             jump = abs(next_position[0] - true_position[0]) + abs(next_position[1] - true_position[1])
@@ -143,8 +158,8 @@ def replay(trajectory):
                     'probability_order2_at_reappeared_position': p2,
                     'order1_prediction_top': top_cells(first['prediction'], positions),
                     'order2_prediction_top': top_cells(second['prediction'], positions),
-                    'order1_prediction_distribution': first['prediction'][:],
-                    'order2_prediction_distribution': second['prediction'][:],
+                    'order1_prediction_distribution': first['prediction'].tolist(),
+                    'order2_prediction_distribution': second['prediction'].tolist(),
                 })
 
         pair_belief = second.get('pair_belief')
@@ -189,7 +204,7 @@ def replay(trajectory):
                                 'probability_order2_at_real_next': second['prediction'][index_by_position[tuple(readings[t + 1]['real_ghost_position'])]]
                                 if t + 1 < len(readings) else None,
                                 'aggregate_order2_prediction': top_cells(second['prediction'], positions),
-                                'aggregate_order2_prediction_distribution': second['prediction'][:],
+                                'aggregate_order2_prediction_distribution': second['prediction'].tolist(),
                             }
 
         if not examples:
@@ -253,6 +268,7 @@ def main():
     with open(args.trajectory, encoding='utf-8') as trajectory_file:
         trajectory = json.load(trajectory_file)
     result = replay(trajectory)
+    result["score_signal_available"] = all("score_before" in r for r in trajectory["observations"])
     with open(args.output, 'w', encoding='utf-8') as output_file:
         json.dump(result, output_file, indent=2)
         output_file.write('\n')

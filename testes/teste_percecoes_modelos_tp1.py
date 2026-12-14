@@ -58,8 +58,8 @@ class TP1BeliefPerceptionTests(unittest.TestCase):
         self.assertEqual(perceptions.ghost_distance_in_direction(state, 'left'), 3)
 
         state['grid'][3][2] = game_engine.WALL
-        self.assertIs(perceptions.ghost_left(state, range=3), False)
-        self.assertIsNone(perceptions.ghost_distance_in_direction(state, 'left'))
+        self.assertIs(perceptions.ghost_left(state, range=3), True)
+        self.assertEqual(perceptions.ghost_distance_in_direction(state, 'left'), 3)
 
         state = make_corridor()
         put_mass(state, 'prediction', (2, 3), 0.5)
@@ -79,9 +79,9 @@ class TP1BeliefPerceptionTests(unittest.TestCase):
 
         state = make_corridor(scared=True)
         put_mass(state, 'belief', (2, 3), 1.0)
-        self.assertIs(perceptions.ghost_frightened(state), True)
-        self.assertIs(perceptions.ghost_left(state, range=2), False)
-        self.assertIsNone(perceptions.ghost_distance_in_direction(state, 'left'))
+        del state['ghosts']
+        self.assertIs(perceptions.ghost_left(state, range=2), True)
+        self.assertEqual(perceptions.ghost_distance_in_direction(state, 'left'), 1)
 
     def test_unique_legal_exit_is_selected(self):
         state = make_corridor()
@@ -103,7 +103,7 @@ class TP1BeliefPerceptionTests(unittest.TestCase):
         pacman = state['pacman']
         chosen = []
         with patch.object(agents, '_model_9_food_visible', return_value=False), \
-             patch.object(agents, '_model_6_choose_action', return_value=('right', False, True, False)), \
+             patch.object(agents, '_model_6_choose_action', return_value=('right', {'left': None}, False, True)), \
              patch.object(agents, 'set_pacman_relative_direction',
                           side_effect=lambda _state, direction: chosen.append(direction)):
             pacman['memory_bits'] = 2

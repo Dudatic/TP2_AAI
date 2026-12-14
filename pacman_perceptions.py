@@ -1,46 +1,57 @@
 import game_engine
 import random
-import builtins
+import numpy as np
 
 
 # TP1-compatible ghost perceptions derived from HMM vectors, not true coordinates.
-GHOST_MASS_THRESHOLD = 0.5
+def spawn_position(game_state):
+    """Fixed map landmark, independent of the current ghost state."""
+    landmark = game_state['ghosts'][0]
+    return landmark['start_x'], landmark['start_y']
 
 
-def _belief_mass_along_direction(game_state, direction, range=None):
+def local_exits(game_state):
     pacman = game_state['pacman']
-    model = pacman.get('model')
-    if model is None or 'belief' not in model or 'prediction' not in model:
-        raise RuntimeError('HMM belief/prediction must be updated before ghost perception')
-    valid_positions = game_state['valid_positions']
-    belief, prediction = model['belief'], model['prediction']
-    if len(belief) != len(valid_positions) or len(prediction) != len(valid_positions):
-        raise ValueError('HMM vectors must follow valid_positions')
-    if game_state.get('ghosts') and (
-        not game_state['ghosts'][0]['alive'] or game_state['ghosts'][0]['scared']
-    ):
-        return []
+    return game_engine.get_valid_directions(
+        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size'])
 
-    dx, dy = {'up': (0, -1), 'down': (0, 1), 'left': (-1, 0), 'right': (1, 0)}[direction]
-    indices = {position: index for index, position in enumerate(valid_positions)}
-    masses = []
-    for distance in builtins.range(1, max(game_state['grid_size']) + 1):
-        if range is not None and distance > range:
-            break
-        x, y = pacman['x'] + dx * distance, pacman['y'] + dy * distance
-        if (x < 0 or y < 0 or y >= game_state['grid_size'][1]
-                or x >= game_state['grid_size'][0]
-                or game_state['grid'][y][x] == game_engine.WALL):
-            break
-        index = indices.get((x, y))
-        masses.append((belief[index], prediction[index]) if index is not None else (0.0, 0.0))
-    return masses
+
+def update_hearing(game_state):
+    """Project the global MAP onto its main relative axis, even through walls.
+
+    Equal horizontal/vertical offsets signal both directions. The distance is
+    Manhattan, not a path length. A predicted collision one step away is urgent.
+    """
+    pacman = game_state['pacman']
+    model = pacman['model']
+    positions = game_state['valid_positions']
+    x, y = pacman['x'], pacman['y']
+    distances = {}
+    belief = model['belief']
+    peak = int(np.argmax(belief))
+    if belief[peak] > 1 / len(positions):
+        gx, gy = positions[peak]
+        dx, dy = gx - x, gy - y
+        distance = abs(dx) + abs(dy)
+        if dx and abs(dx) >= abs(dy):
+            distances['right' if dx > 0 else 'left'] = distance
+        if dy and abs(dy) >= abs(dx):
+            distances['down' if dy > 0 else 'up'] = distance
+    indices = model.get('indices')
+    if indices is None:
+        indices = {pos: i for i, pos in enumerate(positions)}
+    for direction, pos in (('up',(x,y-1)), ('down',(x,y+1)),
+                           ('left',(x-1,y)), ('right',(x+1,y))):
+        i = indices.get(pos)
+        if i is not None and model['prediction'][i] >= EXIT_DANGER_THRESHOLD:
+            distances[direction] = 1
+    model['hearing'] = distances
+    return distances
 
 
 def _directional_ghost_detected(game_state, direction, range):
-    masses = _belief_mass_along_direction(game_state, direction, range)
-    return max(sum(current for current, _ in masses),
-               sum(future for _, future in masses)) >= GHOST_MASS_THRESHOLD
+    distance = ghost_distance_in_direction(game_state, direction)
+    return distance is not None and (range is None or distance <= range)
 
 
 def ghost_up(game_state, range=4):
@@ -305,63 +316,15 @@ def score_pellets_relative(game_state, relative_direction):
 
 
 def ghost_distance_in_direction(game_state, direction):
-    """Return first distance reaching 0.5 cumulative HMM mass, else None."""
-    masses = _belief_mass_along_direction(game_state, direction)
-    current_total = future_total = 0.0
-    for distance, (current, future) in enumerate(masses, start=1):
-        current_total += current
-        future_total += future
-        if max(current_total, future_total) >= GHOST_MASS_THRESHOLD:
-            return distance
-    return None
+    model = game_state['pacman']['model']
+    if 'indices' not in model or 'hearing' not in model:
+        return update_hearing(game_state).get(direction)
+    return model['hearing'].get(direction)
 
 
 def ghost_distance_relative(game_state, relative_direction):
     absolute_direction = relative_to_absolute_direction(game_state, relative_direction)
     return ghost_distance_in_direction(game_state, absolute_direction)
-
-
-def distance_to_next_intersection_or_dead_end(game_state, relative_direction):
-    """Return (steps, ends_in_dead_end) along a corridor from this position."""
-    pacman = game_state['pacman']
-    grid = game_state['grid']
-    grid_size = game_state['grid_size']
-    direction = relative_to_absolute_direction(game_state, relative_direction)
-    previous = (pacman['x'], pacman['y'])
-    current = game_engine.compute_new_pos(previous, direction)
-
-    current_x, current_y = current
-    if (
-        current_x < 0 or current_x >= grid_size[0]
-        or current_y < 0 or current_y >= grid_size[1]
-        or grid[current_y][current_x] == game_engine.WALL
-    ):
-        return 0, False
-
-    distance = 1
-    visited = set()
-    while distance <= grid_size[0] * grid_size[1]:
-        if current in visited:
-            return distance, False
-        visited.add(current)
-
-        exits = game_engine.get_valid_directions(current, grid, grid_size)
-        onward_positions = [
-            game_engine.compute_new_pos(current, exit_direction)
-            for exit_direction in exits
-            if game_engine.compute_new_pos(current, exit_direction) != previous
-        ]
-        if len(onward_positions) == 0:
-            return distance, True
-        if len(onward_positions) > 1:
-            return distance, False
-
-        previous, current = current, onward_positions[0]
-        distance += 1
-
-    return distance, False
-
-
 
 
 # Counting helpers required by the imported TP1 Pac-Man models.

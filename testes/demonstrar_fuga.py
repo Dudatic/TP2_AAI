@@ -45,12 +45,12 @@ def main():
                         help='Explicit random seeds; overrides --iterations and --seed-start')
     parser.add_argument('--iterations', type=int, default=100,
                         help='Number of seeds per condition when --seeds is omitted (default: 100)')
-    parser.add_argument('--seed-start', type=int, default=10,
-                        help='First seed when generating seeds from --iterations (default: 10)')
-    parser.add_argument('--max-steps', type=int, default=20000)
+    parser.add_argument('--seed-start', type=int, default=1,
+                        help='First seed when generating seeds from --iterations (default: 1)')
+    parser.add_argument('--max-steps', type=int, default=3000)
     parser.add_argument('--order', type=int, choices=(1, 2), default=1)
     parser.add_argument('--sensor-accuracy', nargs='+', type=sensor_accuracy, default=(0.5,))
-    parser.add_argument('--policy', nargs='+', choices=('baseline', 'visits', 'tp1'), default=('baseline',))
+    parser.add_argument('--policy', nargs='+', choices=('baseline', 'tp1'), default=('baseline',))
     parser.add_argument('--model', nargs='+', type=int, choices=range(1, 10),
                         help='TP1 model number(s), used with --policy tp1')
     parser.add_argument('--version', default='working-tree')
@@ -85,7 +85,7 @@ def main():
                     policy = partial(agents.pacman_reactive_agent, model_number=model,
                                      order=args.order)
                 else:
-                    policy = partial(agents.pacmanHMM, order=args.order, visit_tiebreak=variant == 'visits')
+                    policy = partial(agents.pacmanHMM, order=args.order)
                 random.seed(seed)
                 result = game_engine.main(
                     policy, [agents.blinky_agent], [agents.random_walk],

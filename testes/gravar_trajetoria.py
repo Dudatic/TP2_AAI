@@ -32,6 +32,7 @@ def collect(seed, sensor_accuracy, max_steps):
         )
         rows.append({
             'step': game_state['step'],
+            'score_before': game_state['score'],
             'reading_index': game_state['valid_positions'].index(reading),
             'real_ghost_position': list(real_position),
         })
