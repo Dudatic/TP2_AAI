@@ -18,7 +18,8 @@ LIMIT = 3000
 
 def version():
     inputs = ('agents.py', 'pacman_perceptions.py', 'game_engine.py', MAP, __file__)
-    return hashlib.sha256(b''.join(Path(f).read_bytes() for f in inputs)).hexdigest()[:16]
+    return hashlib.sha256(b''.join(Path(f).read_bytes().replace(b'\r\n', b'\n')
+                                   for f in inputs)).hexdigest()[:16]
 
 
 def headless():
@@ -34,7 +35,7 @@ def headless():
         event=SimpleNamespace(get=lambda: ()), quit=lambda: None)
 
 
-def run(case):
+def run(case, *, metric='manhattan'):
     import agents
     import game_engine as engine
     order, number, accuracy, seed = case
@@ -43,19 +44,27 @@ def run(case):
     mass = 0.
     longest = stalled = last_food = 0
     example = None
+    threshold_changes = 0
 
     def assess(state):
         nonlocal previous, hits, predictions, captures, missed, mass, correct_turns
-        nonlocal longest, stalled, last_food, example
+        nonlocal longest, stalled, last_food, example, threshold_changes
         p = state['pacman']
         old_score = p['model']['previous_score'] if p['model'] else 0
-        agents.pacman_reactive_agent(state, number, order)
+        agents.pacman_reactive_agent(state, number, order, metric=metric)
         # Evaluation only, after the decision and before either body moves.
         model = p['model']
         ghost = state['ghosts'][0]
         truth = model['indices'][ghost['x'], ghost['y']]
         belief = model['belief']
-        hits += int(belief.argmax() == truth)
+        peak = int(belief.argmax())
+        hits += int(peak == truth)
+        # Same estimated position, before the adjacent-prediction override.
+        gx, gy = state['valid_positions'][peak]
+        dx, dy = abs(gx-p['x']), abs(gy-p['y'])
+        limit = 4 if number <= 5 else 3
+        if dx + dy > limit and dx*dx + dy*dy <= limit*limit and belief[peak] > 1/len(belief):
+            threshold_changes += 1
         mass += float(belief[truth])
         missed += int(belief[truth] == 0)
         if state['score'] - old_score >= 10:
@@ -83,6 +92,7 @@ def run(case):
     if result['pellets_eaten'] == last_food:
         longest = max(longest, stalled + 1)
     return dict(order=order, model=number, accuracy=accuracy, seed=seed,
+                metric=metric, threshold_changes=threshold_changes,
                 status=result['status'], steps=result['steps'], score=result['score'],
                 pellets=result['pellets_eaten'], longest=longest, hits=hits,
                 prediction_hits=correct_turns, forecasts=predictions,
@@ -90,10 +100,12 @@ def run(case):
 
 
 def main():
+    from functools import partial
     parser = argparse.ArgumentParser()
     parser.add_argument('output', type=Path)
     parser.add_argument('--seeds', type=int, default=100, choices=range(1,101))
     parser.add_argument('--workers', type=int, default=5)
+    parser.add_argument('--metric', choices=('manhattan', 'euclidean'), default='manhattan')
     args = parser.parse_args()
     os.environ.update(SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy',
                       PYGAME_HIDE_SUPPORT_PROMPT='1', OPENBLAS_NUM_THREADS='1')
@@ -101,7 +113,8 @@ def main():
     cases = list(product((1,2), range(1,10), ACCURACIES, range(1,args.seeds+1)))
     start = perf_counter()
     with args.output.open('x', encoding='utf8') as out, ProcessPoolExecutor(args.workers, initializer=headless) as pool:
-        for i, record in enumerate(pool.map(run, cases, chunksize=4), 1):
+        simulate = partial(run, metric=args.metric)
+        for i, record in enumerate(pool.map(simulate, cases, chunksize=4), 1):
             record.update(version=tag, map=MAP, limit=LIMIT)
             out.write(json.dumps(record, ensure_ascii=False) + '\n')
             if i % 500 == 0 or i == len(cases):

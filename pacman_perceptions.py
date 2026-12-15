@@ -1,4 +1,5 @@
 import game_engine
+import math
 import random
 import numpy as np
 
@@ -16,11 +17,19 @@ def local_exits(game_state):
         (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size'])
 
 
-def update_hearing(game_state):
+def hearing_distance(dx, dy, metric):
+    if metric == 'euclidean':
+        return math.hypot(dx, dy)
+    if metric == 'manhattan':
+        return abs(dx) + abs(dy)
+    raise ValueError(f'Unknown hearing metric: {metric}')
+
+
+def update_hearing(game_state, metric='manhattan'):
     """Project the global MAP onto its main relative axis, even through walls.
 
-    Equal horizontal/vertical offsets signal both directions. The distance is
-    Manhattan, not a path length. A predicted collision one step away is urgent.
+    Equal horizontal/vertical offsets signal both directions. Only the distance
+    changes with the metric. A predicted collision one step away is urgent.
     """
     pacman = game_state['pacman']
     model = pacman['model']
@@ -32,7 +41,7 @@ def update_hearing(game_state):
     if belief[peak] > 1 / len(positions):
         gx, gy = positions[peak]
         dx, dy = gx - x, gy - y
-        distance = abs(dx) + abs(dy)
+        distance = hearing_distance(dx, dy, metric)
         if dx and abs(dx) >= abs(dy):
             distances['right' if dx > 0 else 'left'] = distance
         if dy and abs(dy) >= abs(dx):

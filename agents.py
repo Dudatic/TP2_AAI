@@ -432,7 +432,7 @@ def reset_after_capture(model, spawn):
     model.update(belief=prior, has_observation=False)
 
 
-def update_pacman_hmm(game_state, order=1):
+def update_pacman_hmm(game_state, order=1, *, metric='manhattan'):
     """One noisy reading per decision. Score delta is only a capture signal."""
     pacman = game_state['pacman']
     accuracy = pacman['ghost_true_prob']
@@ -451,7 +451,7 @@ def update_pacman_hmm(game_state, order=1):
     observation = model['indices'][reading]
     update = bayesian_filter_second_order if order == 2 else bayesian_filter
     update(observation, model)
-    pacman_perceptions.update_hearing(game_state)
+    pacman_perceptions.update_hearing(game_state, metric)
     return model
 
 
@@ -1352,11 +1352,11 @@ PACMAN_MODELS = {
 }
 
 
-def pacman_reactive_agent(game_state, model_number=None, order=1):
+def pacman_reactive_agent(game_state, model_number=None, order=1, *, metric='manhattan'):
     """Run one TP1 Pac-Man model, preserving its state in ``game_state``."""
     selected_model = PACMAN_MODEL_IN_USE if model_number is None else model_number
     policy = PACMAN_MODELS.get(selected_model)
     if policy is None:
         raise ValueError(f"Pac-Man model {selected_model} is not registered")
-    update_pacman_hmm(game_state, order)
+    update_pacman_hmm(game_state, order, metric=metric)
     policy(game_state)

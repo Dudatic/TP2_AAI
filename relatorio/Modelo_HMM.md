@@ -30,6 +30,14 @@ A colisão pode ocorrer antes ou depois do movimento do fantasma. Como o instant
 
 ## Evidência experimental
 
+### Distância auditiva e decisão
+
+O filtro fornece uma distribuição sobre células. A perceção auditiva extrai a célula mais provável e calcula o seu deslocamento relativo ao Pac-Man. Na [comparação das métricas](Comparacao_Distancias.md), a distância de Manhattan soma os deslocamentos absolutos e a euclidiana calcula a hipotenusa, sem arredondar. A direção continua a ser a do eixo dominante. Se os dois módulos forem iguais, a perceção sinaliza ambos os eixos. Um risco previsto de pelo menos 0,5 numa célula adjacente mantém o aviso de distância 1.
+
+Esta escolha só afeta a interpretação da estimativa. Fixando o estado inicial e a sequência de observações e reinicializações, as duas métricas produzem a mesma crença e previsão. Durante uma partida, ações diferentes podem modificar o percurso do fantasma e a sequência de observações recebida.
+
+### Testes e resultados
+
 - [Comparação das previsões com leituras idênticas](Previsoes_Pareadas.md) para isolar o efeito da ordem do filtro.
 - [Resultados das 9 000 partidas](Resultados_TP2_9000.md) para comparar os nove modelos e as cinco precisões.
 - [Testes de regressão](../testes/teste_restricoes.py) para validar a reinicialização, a memória e a separação entre visão e audição.

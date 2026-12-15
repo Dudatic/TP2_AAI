@@ -6,6 +6,8 @@ Atualizado em 14/12/2026. Base analisada em `main`, commit `bcefa62`. Consultar 
 
 ### Onde encontrar os ficheiros importantes
 
+- **Experiência de distância auditiva** — [análise para a defesa](relatorio/Comparacao_Distancias.md), [tabelas por condição](relatorio/Tabelas_Distancias.md) e [dados da euclidiana](testes/campanha_euclidiana_9000.jsonl). O conjunto de referência de Manhattan é o da branch `tp-v2`, commit `5f58f87`. Os restantes diagnósticos originais do relatório referem-se a Manhattan.
+
 - **Defesa** — [Análise dos desfechos](relatorio/Analise_Desfechos.md) com a distribuição das partidas sem vitória, exemplos de colisões e ciclos e perguntas para a defesa. O diagnóstico adicional usa `python -B -m testes.explicar_desfechos`.
 
 - **Execução** — `pacman.py`, `agents.py`, `pacman_perceptions.py`, `game_engine.py`, `images/` e `maps/`.
@@ -142,11 +144,17 @@ Para usar a função de entrada e a configuração das linhas 15–25 de `pacman
 
 ### Comandos na raiz do projeto
 
+Nos agentes 1–9, `--metric manhattan` é o valor por omissão. Com `--metric euclidean`, só muda a distância ao máximo da crença na perceção auditiva. A política de referência `--agent hmm` não usa essa distância.
+
 ```powershell
 python -B -m unittest discover -s testes -p "teste*.py"
 python -B -m testes.teste_fuga_crencas
 python -B pacman.py --agent tp1 --model 9 --order 2 --games 1 --sensor-accuracy 0.9 --seed-start 11
+python -B pacman.py --agent tp1 --model 8 --order 2 --games 1 --sensor-accuracy 0.5 --metric euclidean
 python -B -m testes.campanha testes/repeticao_tp2_9000.jsonl --workers 6
+python -B -m testes.campanha testes/repeticao_euclidiana.jsonl --metric euclidean --workers 6
+python -B -m testes.comparar_distancias
+python -B -m testes.divergencia_distancias
 python -B -m testes.resumir_campanha
 python -B -m testes.observar_crenca
 python -B -m testes.comparar_previsoes

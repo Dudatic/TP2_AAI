@@ -6,31 +6,36 @@ import json
 from pathlib import Path
 from statistics import mean
 
-from testes import campanha
 from testes.campanha import ACCURACIES, LIMIT, MAP, version
 
 SOURCE = Path('testes/campanha_tp2_9000.jsonl')
 OUTPUT = Path('relatorio/Resultados_TP2_9000.md')
 
 
-def windows_version():
-    """Reconstruct the original CRLF hash after a Git checkout with LF."""
-    inputs = ('agents.py', 'pacman_perceptions.py', 'game_engine.py', MAP, campanha.__file__)
-    data = b''.join(Path(f).read_bytes().replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
-                    for f in inputs)
-    return hashlib.sha256(data).hexdigest()[:16]
+# The frozen tp-v2 dataset predates the metric parameter. Check its contents
+# against the original Git blob instead of expecting today's simulator hash.
+REFERENCE_SHA256 = 'a2b3079278694451de1965f4c51ab67e1e56030dcd5733819d02c3207f14e9c2'
 
 
-def validate(rows):
+def validate(rows, metric='manhattan'):
     expected = set(product((1, 2), range(1, 10), ACCURACIES, range(1, 101)))
     tag = version()
-    if rows and rows[0]['version'] != tag:
-        tag = windows_version()
+    if rows and rows[0]['version'] == '1b62ad02314aef7d':
+        data = SOURCE.read_bytes().replace(b'\r\n', b'\n')
+        if hashlib.sha256(data).hexdigest() != REFERENCE_SHA256 or rows != [
+            json.loads(line) for line in data.splitlines()
+        ]:
+            raise ValueError('A referência Manhattan difere do commit 5f58f87')
+        tag = '1b62ad02314aef7d'
     for r in rows:
         key = (r['order'], r['model'], r['accuracy'], r['seed'])
         if key not in expected:
             raise ValueError(f'Chave repetida ou inesperada {key}')
         expected.remove(key)
+        if r.get('metric','manhattan') != metric:
+            raise ValueError(f'Métrica diferente em {key}')
+        if metric == 'euclidean' and not 0 <= r['threshold_changes'] <= r['steps']:
+            raise ValueError(f'Contagem de limiares inválida em {key}')
         if (r['version'], r['map'], r['limit']) != (tag, MAP, LIMIT):
             raise ValueError(f'Configuração ou versão diferente em {key}')
         if r['status'] not in ('defeat', 'victory', 'interrupted'):
