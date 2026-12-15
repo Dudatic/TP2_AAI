@@ -80,6 +80,48 @@ Os exemplos foram escolhidos por ilustrarem efeitos opostos. Todos usam a primei
 
 **O que conta como vitória?** Recolher todas as pastilhas. Uma morte corresponde a uma colisão fatal e uma interrupção a atingir 3 000 passos com o jogo ainda ativo. A taxa de vitória inclui todos os jogos no denominador. A média de pontos inclui a pontuação das partidas interrompidas. Um intervalo sem comer é um indicador de estagnação e não demonstra, por si só, um ciclo.
 
+## A fuga antecipada explica as interrupções?
+
+Com o mesmo limiar, a euclidiana pode ativar a fuga mais cedo. Se o Pac-Man abandonar um corredor com comida e regressar à mesma interseção com as mesmas perceções e memória, a política determinística volta a escolher a mesma ação. Pode assim ficar preso num ciclo de decisões localmente favoráveis que impede a recolha das restantes pastilhas. Esta é a hipótese do «mínimo local». Não demonstrámos que exista um mínimo matemático nem que o ciclo seja permanente.
+
+**Há exemplos de entrada antecipada, mas não uma tendência geral na amostra.** No modelo 1, primeira ordem, sensor a 50% e semente 6, o percurso final de 30 passos começou a repetir-se no passo 174 com a euclidiana e no 609 com Manhattan. Ambos os jogos chegaram aos 3 000 passos. O exemplo mostra uma diferença de 435 passos, mas contribui zero para a diferença no número de interrupções.
+
+Repetimos as 571 partidas interrompidas das sementes 1 a 10, em todas as condições. Procurámos nos últimos 300 passos a repetição exata da posição, ação e total de pastilhas recolhidas, com período de 2 a 100 passos. Prolongámos a sequência para trás enquanto o padrão se manteve. O início, contado a partir de zero, refere-se ao ciclo final observado. Ciclos anteriores, mais longos ou irregulares podem escapar a este critério.
+
+| Nos 254 pares em que ambas ficaram interrompidas | Pares |
+|---|---:|
+| Ciclo final começou mais cedo com a euclidiana | 33 |
+| Começou no mesmo passo | 142 |
+| Começou mais cedo com Manhattan | 33 |
+| Sem ciclo detetado em pelo menos uma das duas partidas | 46 |
+
+Para explicar as **64 interrupções adicionais** importa sobretudo perceber quando muda o desfecho. Nas 100 sementes, só a euclidiana atingiu o limite em 464 pares e só Manhattan em 400. Na amostra de dez sementes detetámos ciclos finais em 31 das 35 interrupções exclusivas da euclidiana e em 24 das 28 exclusivas de Manhattan. Os ciclos são frequentes em ambos os grupos. Estes dados não permitem atribuir o saldo de 64 à entrada mais cedo num ciclo.
+
+## Porque aumentaram as mortes?
+
+Nos 9 000 pares houve 3 241 mortes com ambas as métricas, 414 apenas com a euclidiana e 268 apenas com Manhattan. A diferença líquida de 146 concentra-se na primeira ordem (+148 mortes, contra −2 na segunda). **Só na primeira ordem com o sensor a 50%, a euclidiana registou 401 mortes e Manhattan 275**, uma diferença de 126. Os modelos 2 e 5 contribuíram com 39 e 42 dessas mortes adicionais, respetivamente.
+
+Repetimos as 682 partidas em que apenas uma métrica perdeu. Na decisão fatal, mantivemos a posição, a memória e a crença do HMM e trocámos apenas a distância usada na audição. Verificámos se o movimento alternativo evitaria a colisão nesse turno. A posição real do fantasma foi usada exclusivamente na avaliação.
+
+| Partidas em que apenas uma métrica perdeu | Só a euclidiana perdeu | Só Manhattan perdeu |
+|---|---:|---:|
+| Todas as condições | 414 | 268 |
+| Pac-Man entrou na célula do fantasma | 388 | 244 |
+| Fantasma avançou para a célula do Pac-Man | 26 | 24 |
+| Trocar a métrica na última decisão evitaria a colisão | 97 | 26 |
+| **Primeira ordem, sensor a 50%** | **173** | **47** |
+| Dessas, trocar a métrica evitaria a colisão | 76 | 1 |
+
+**Uma fuga pode aproximar o Pac-Man do perigo real.** No modelo 2, primeira ordem, sensor a 50% e semente 9, o Pac-Man estava em (26, 25). A posição mais provável do fantasma era (23, 23), o que gerou um alerta à esquerda com a euclidiana (√13 ≈ 3,61, dentro do limiar 4). Com Manhattan, a distância era 5. O Pac-Man subiu diretamente para o fantasma em (26, 24). Com Manhattan no mesmo estado teria evitado essa colisão. Na partida completa com Manhattan venceu, embora as decisões já tivessem divergido oito passos antes da morte.
+
+Na primeira ordem a 50%, a posição mais provável estava errada na decisão fatal em todos os 173 casos exclusivos da euclidiana **e também nos 47 exclusivos de Manhattan**. O erro de localização, por si só, não explica a diferença. O que distingue os grupos é a frequência com que a distância muda a ação fatal perante essa estimativa errada (76 em 173 contra 1 em 47). Nos 76 casos, o próprio Pac-Man avançou para a célula ocupada pelo fantasma.
+
+Evitar uma colisão imediata não garante a vitória. Em 367 das 414 mortes exclusivas da euclidiana, a primeira diferença de ação ou memória surgiu mais de dez passos antes da morte. As trajetórias podem alterar as observações seguintes. Por isso, não podemos atribuir todas as mortes adicionais à última decisão nem extrapolar o efeito para todos os modelos.
+
+### Reprodução do diagnóstico
+
+Executar `python -B -m testes.diagnostico_distancias` na raiz do projeto. O [programa](../testes/diagnostico_distancias.py) verificou o desfecho, a duração, a pontuação e as pastilhas de cada uma das [1 253 repetições](../testes/diagnostico_distancias.jsonl) face às campanhas originais. Estas repetições não aumentam o número de jogos da comparação.
+
 ## Reprodução e controlos
 
 - Base Manhattan do [commit 5f58f87](https://github.com/Dudatic/TP2_AAI/commit/5f58f8747dfa0c973fcd3b981e9ed0f1f752fe8d). Verificou-se a integridade do ficheiro original e repetiu-se a semente 1 nas 90 condições. Todos os campos de desempenho coincidiram.
